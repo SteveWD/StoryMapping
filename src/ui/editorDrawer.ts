@@ -1,4 +1,5 @@
 import type { Persona, Story, StoryMap } from '../model/types';
+import { getEffectiveReleaseColor, RELEASE_COLOR_PALETTE } from '../model/defaults';
 import {
   computeNextStoryNumber,
   formatStoryId,
@@ -8,6 +9,7 @@ import {
 } from '../model/ids';
 import { getStoriesInCell } from '../model/operations';
 import type { SelectedEntity } from '../state/store';
+import { createColorPicker } from './personaDrawer';
 
 const SAFE_HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
@@ -32,6 +34,7 @@ export interface EditorDrawerActions {
       id?: string;
       title?: string;
       description?: string | null;
+      acceptanceCriteria?: string[] | null;
       stepId?: string;
       releaseId?: string;
       personaIds?: string[] | null;
@@ -48,7 +51,7 @@ export interface EditorDrawerActions {
   onDeleteStep: (stepId: string, reassignToStepId?: string) => void;
   onUpdateRelease: (
     releaseId: string,
-    patch: { title?: string; description?: string | null },
+    patch: { title?: string; description?: string | null; color?: string | null },
   ) => void;
   onMoveRelease: (releaseId: string, toIndex: number) => void;
   onDeleteRelease: (releaseId: string, reassignToReleaseId?: string) => void;
@@ -272,6 +275,8 @@ function renderStoryEditor(
 
   let savedTitle = story.title;
   let savedDesc = story.description ?? '';
+  let savedCriteria = [...(story.acceptanceCriteria ?? [])];
+  let draftCriteria = [...savedCriteria];
 
   // Forward-declared text inputs populated below
   const { field: titleField, input: titleInput } = createTextField('Title', story.title, {
@@ -280,28 +285,54 @@ function renderStoryEditor(
   });
 
   const { field: descField, textarea: descInput } = createTextareaField(
-    'Description / Acceptance Criteria',
+    'Description',
     story.description ?? '',
-    { placeholder: 'Optional details, notes, or acceptance criteria…', rows: 5 },
+    { placeholder: 'Context, user intent, and background notes (optional)…', rows: 4 },
   );
 
-  const getPendingTextPatch = (): { title?: string; description?: string | null } => {
+  const normalizeCriteriaList = (items: readonly string[]): string[] =>
+    items.map((item) => item.trim()).filter((item) => item.length > 0);
+
+  const criteriaEqual = (a: readonly string[], b: readonly string[]): boolean =>
+    a.length === b.length && a.every((val, idx) => val === b[idx]);
+
+  const getPendingTextPatch = (): {
+    title?: string;
+    description?: string | null;
+    acceptanceCriteria?: string[] | null;
+  } => {
     const nextTitle = titleInput.value.trim();
     const nextDesc = descInput.value.trim();
+    const nextCriteria = normalizeCriteriaList(draftCriteria);
 
-    const patch: { title?: string; description?: string | null } = {};
+    const patch: {
+      title?: string;
+      description?: string | null;
+      acceptanceCriteria?: string[] | null;
+    } = {};
     if (nextTitle.length > 0 && nextTitle !== savedTitle) {
       patch.title = nextTitle;
     }
     if (nextDesc !== savedDesc) {
       patch.description = nextDesc || null;
     }
+    if (!criteriaEqual(nextCriteria, savedCriteria)) {
+      patch.acceptanceCriteria = nextCriteria.length > 0 ? nextCriteria : null;
+    }
     return patch;
   };
 
-  const markTextSynced = (patch: { title?: string; description?: string | null }) => {
+  const markTextSynced = (patch: {
+    title?: string;
+    description?: string | null;
+    acceptanceCriteria?: string[] | null;
+  }) => {
     if (patch.title !== undefined) savedTitle = patch.title;
     if (patch.description !== undefined) savedDesc = patch.description ?? '';
+    if (patch.acceptanceCriteria !== undefined) {
+      savedCriteria = patch.acceptanceCriteria ? [...patch.acceptanceCriteria] : [];
+      draftCriteria = [...savedCriteria];
+    }
   };
 
   const flushPendingEdits = () => {
@@ -424,6 +455,147 @@ function renderStoryEditor(
 
   form.append(titleField, descField, saveTextBtn);
   body.append(form);
+
+  // Dedicated Acceptance Criteria list editor
+  const criteriaSection = document.createElement('section');
+  criteriaSection.className = 'drawer-section';
+
+  const criteriaHeader = document.createElement('div');
+  criteriaHeader.className = 'drawer-section-header';
+
+  const criteriaHeading = document.createElement('h3');
+  criteriaHeading.textContent = 'Acceptance Criteria';
+
+  const criteriaCountPill = document.createElement('span');
+  criteriaCountPill.className = 'count-pill';
+  criteriaCountPill.textContent = String(draftCriteria.length);
+
+  criteriaHeader.append(criteriaHeading, criteriaCountPill);
+  criteriaSection.append(criteriaHeader);
+
+  const criteriaList = document.createElement('ul');
+  criteriaList.className = 'criteria-list';
+
+  function commitCriteriaChange(nextList: string[]): void {
+    draftCriteria = [...nextList];
+    const normalized = normalizeCriteriaList(draftCriteria);
+    const textPatch = getPendingTextPatch();
+    textPatch.acceptanceCriteria = normalized.length > 0 ? normalized : null;
+    markTextSynced(textPatch);
+    actions.onUpdateStory(story.id, textPatch);
+  }
+
+  function renderCriteriaRows(): void {
+    criteriaList.replaceChildren();
+    criteriaCountPill.textContent = String(draftCriteria.length);
+
+    if (draftCriteria.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'criteria-empty';
+      empty.textContent = 'No acceptance criteria yet. Add verifiable outcomes below.';
+      criteriaList.append(empty);
+      return;
+    }
+
+    draftCriteria.forEach((criterion, index) => {
+      const row = document.createElement('li');
+      row.className = 'criteria-item';
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'text-input criteria-input';
+      input.value = criterion;
+      input.setAttribute('aria-label', `Acceptance criterion ${index + 1}`);
+      input.addEventListener('input', () => {
+        draftCriteria[index] = input.value;
+      });
+      input.addEventListener('blur', handleFieldBlur);
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          flushPendingEdits();
+        }
+      });
+
+      const controls = document.createElement('div');
+      controls.className = 'criteria-item-controls';
+
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'btn btn-ghost btn-xs';
+      upBtn.textContent = '↑';
+      upBtn.title = 'Move criterion up';
+      upBtn.setAttribute('aria-label', `Move criterion ${index + 1} up`);
+      upBtn.disabled = index === 0;
+      upBtn.addEventListener('click', () => {
+        const next = [...draftCriteria];
+        const [moved] = next.splice(index, 1);
+        if (moved !== undefined) next.splice(index - 1, 0, moved);
+        commitCriteriaChange(next);
+      });
+
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.className = 'btn btn-ghost btn-xs';
+      downBtn.textContent = '↓';
+      downBtn.title = 'Move criterion down';
+      downBtn.setAttribute('aria-label', `Move criterion ${index + 1} down`);
+      downBtn.disabled = index === draftCriteria.length - 1;
+      downBtn.addEventListener('click', () => {
+        const next = [...draftCriteria];
+        const [moved] = next.splice(index, 1);
+        if (moved !== undefined) next.splice(index + 1, 0, moved);
+        commitCriteriaChange(next);
+      });
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn btn-ghost btn-xs btn-danger-text';
+      removeBtn.textContent = '×';
+      removeBtn.title = 'Remove criterion';
+      removeBtn.setAttribute('aria-label', `Remove criterion ${index + 1}`);
+      removeBtn.addEventListener('click', () => {
+        const next = draftCriteria.filter((_, idx) => idx !== index);
+        commitCriteriaChange(next);
+      });
+
+      controls.append(upBtn, downBtn, removeBtn);
+      row.append(input, controls);
+      criteriaList.append(row);
+    });
+  }
+
+  renderCriteriaRows();
+  criteriaSection.append(criteriaList);
+
+  const addCriterionForm = document.createElement('form');
+  addCriterionForm.className = 'inline-override-form';
+
+  const newCriterionInput = document.createElement('input');
+  newCriterionInput.type = 'text';
+  newCriterionInput.className = 'text-input';
+  newCriterionInput.placeholder = 'Add acceptance criterion…';
+  newCriterionInput.setAttribute('aria-label', 'New acceptance criterion');
+
+  const addCriterionBtn = document.createElement('button');
+  addCriterionBtn.type = 'submit';
+  addCriterionBtn.className = 'btn btn-secondary btn-sm';
+  addCriterionBtn.textContent = '+ Add';
+
+  addCriterionForm.append(newCriterionInput, addCriterionBtn);
+  addCriterionForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const value = newCriterionInput.value.trim();
+    if (!value) {
+      newCriterionInput.focus();
+      return;
+    }
+    newCriterionInput.value = '';
+    commitCriteriaChange([...draftCriteria, value]);
+  });
+
+  criteriaSection.append(addCriterionForm);
+  body.append(criteriaSection);
 
   // Placement selectors
   const placementSection = document.createElement('section');
@@ -962,6 +1134,12 @@ function renderReleaseEditor(
 
   let savedTitle = release.title;
   let savedDesc = release.description ?? '';
+  const initialColor = getEffectiveReleaseColor(release, releaseIndex);
+
+  const colorField = document.createElement('div');
+  colorField.className = 'form-field';
+  const colorLabel = document.createElement('span');
+  colorLabel.textContent = 'Accent Color';
 
   const flushPendingEdits = () => {
     const nextTitle = titleInput.value.trim();
@@ -977,6 +1155,25 @@ function renderReleaseEditor(
     });
   };
 
+  const colorPicker = createColorPicker(
+    initialColor,
+    (color) => {
+      const nextTitle = titleInput.value.trim();
+      const nextDesc = descInput.value.trim();
+      const titleChanged = nextTitle.length > 0 && nextTitle !== savedTitle;
+      const descChanged = nextDesc !== savedDesc;
+      if (titleChanged) savedTitle = nextTitle;
+      if (descChanged) savedDesc = nextDesc;
+      actions.onUpdateRelease(release.id, {
+        ...(titleChanged ? { title: nextTitle } : {}),
+        ...(descChanged ? { description: nextDesc || null } : {}),
+        color,
+      });
+    },
+    { palette: RELEASE_COLOR_PALETTE, ariaLabel: 'Custom release color' },
+  );
+  colorField.append(colorLabel, colorPicker.element);
+
   const handleReleaseBlur = createDrawerBlurHandler(body, actions, flushPendingEdits);
   titleInput.addEventListener('blur', handleReleaseBlur);
   descInput.addEventListener('blur', handleReleaseBlur);
@@ -986,7 +1183,7 @@ function renderReleaseEditor(
   saveBtn.className = 'btn btn-secondary btn-sm';
   saveBtn.textContent = 'Save changes';
 
-  form.append(titleField, descField, saveBtn);
+  form.append(titleField, descField, colorField, saveBtn);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!titleInput.value.trim()) {

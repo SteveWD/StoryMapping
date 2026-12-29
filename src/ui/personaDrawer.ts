@@ -13,10 +13,12 @@ export interface PersonaDrawerActions {
   onDeletePersona: (personaId: string) => void;
 }
 
-function createColorPicker(
+export function createColorPicker(
   initialColor: string,
   onChange: (color: string) => void,
+  options: { palette?: readonly string[]; ariaLabel?: string } = {},
 ): { element: HTMLElement; getColor: () => string } {
+  const palette = options.palette ?? PERSONA_COLOR_PALETTE;
   let currentColor = initialColor;
 
   const wrap = document.createElement('div');
@@ -27,9 +29,11 @@ function createColorPicker(
   const nativePicker = document.createElement('input');
   nativePicker.type = 'color';
   nativePicker.className = 'color-native-input';
-  nativePicker.value = /^#[0-9a-fA-F]{6}$/.test(initialColor) ? initialColor : '#3b82f6';
+  nativePicker.value = /^#[0-9a-fA-F]{6}$/.test(initialColor)
+    ? initialColor
+    : (palette[0] ?? '#3b82f6');
   nativePicker.title = 'Custom color';
-  nativePicker.setAttribute('aria-label', 'Custom persona color');
+  nativePicker.setAttribute('aria-label', options.ariaLabel ?? 'Custom color');
 
   const syncSelection = (color: string) => {
     currentColor = color;
@@ -42,7 +46,7 @@ function createColorPicker(
     onChange(color);
   };
 
-  for (const hex of PERSONA_COLOR_PALETTE) {
+  for (const hex of palette) {
     const swatch = document.createElement('button');
     swatch.type = 'button';
     swatch.className = 'color-swatch-btn';
@@ -58,7 +62,7 @@ function createColorPicker(
     wrap.append(swatch);
   }
 
-  nativePicker.addEventListener('input', () => syncSelection(nativePicker.value));
+  nativePicker.addEventListener('change', () => syncSelection(nativePicker.value));
   wrap.append(nativePicker);
 
   return {

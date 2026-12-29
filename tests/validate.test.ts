@@ -241,4 +241,44 @@ describe('validate', () => {
       ),
     ).toBe(true);
   });
+
+  it('validates Release.color and recovers gracefully from invalid acceptanceCriteria', () => {
+    const result = parseRawStoryMap({
+      schemaVersion: 1,
+      meta: { title: 'Phase 5 Validation', storyIdPrefix: 'ST', nextStoryNumber: 3 },
+      steps: [{ id: 'STEP-01', title: 'Start' }],
+      releases: [{ id: 'REL-01', title: 'MVP', color: 'not-a-hex' }],
+      stories: [
+        {
+          id: 'ST-001',
+          stepId: 'STEP-01',
+          releaseId: 'REL-01',
+          title: 'Mixed criteria array',
+          acceptanceCriteria: ['  Valid criterion  ', '', 42],
+        },
+        {
+          id: 'ST-002',
+          stepId: 'STEP-01',
+          releaseId: 'REL-01',
+          title: 'Non-array criteria',
+          acceptanceCriteria: 'should be an array',
+        },
+      ],
+    });
+
+    expect(result.validation.valid).toBe(true);
+    expect(result.map?.stories[0]?.acceptanceCriteria).toEqual(['Valid criterion']);
+    expect(result.map?.stories[1]?.acceptanceCriteria).toBeUndefined();
+
+    expect(
+      result.validation.warnings.some(
+        (w) => w.code === 'INVALID_COLOR' && w.path === 'releases[0].color',
+      ),
+    ).toBe(true);
+    expect(
+      result.validation.warnings.filter(
+        (w) => w.code === 'INVALID_ENTITY_ENTRY' && w.path?.includes('acceptanceCriteria'),
+      ),
+    ).toHaveLength(3);
+  });
 });

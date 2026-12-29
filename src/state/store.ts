@@ -29,7 +29,7 @@ export type SelectedEntity =
 
 export type QuickAddTarget =
   | { kind: 'story'; stepId: string; releaseId: string }
-  | { kind: 'step' }
+  | { kind: 'step'; activityId?: string }
   | { kind: 'release' }
   | { kind: 'activity' };
 
@@ -93,6 +93,13 @@ export function storyMatchesFilters(
   if (story.id.toLowerCase().includes(trimmedQuery)) return true;
   if (story.title.toLowerCase().includes(trimmedQuery)) return true;
   if (story.description?.toLowerCase().includes(trimmedQuery)) return true;
+  if (
+    story.acceptanceCriteria?.some((criterion) =>
+      criterion.toLowerCase().includes(trimmedQuery),
+    )
+  ) {
+    return true;
+  }
 
   if (story.personaIds) {
     for (const pid of story.personaIds) {
@@ -194,6 +201,9 @@ function isSelectedEntityPresent(map: StoryMap, selected: SelectedEntity | null)
 
 function isQuickAddStillValid(map: StoryMap, quickAdd: QuickAddTarget | null): boolean {
   if (!quickAdd) return false;
+  if (quickAdd.kind === 'step' && quickAdd.activityId) {
+    return map.activities.some((a) => a.id === quickAdd.activityId);
+  }
   if (quickAdd.kind !== 'story') return true;
   return (
     map.steps.some((s) => s.id === quickAdd.stepId) &&

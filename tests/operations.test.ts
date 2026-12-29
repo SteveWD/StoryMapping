@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultStoryMap, createEmptyStoryMap } from '../src/model/defaults';
+import {
+  createDefaultStoryMap,
+  createEmptyStoryMap,
+  getEffectiveReleaseColor,
+  RELEASE_COLOR_PALETTE,
+} from '../src/model/defaults';
 import {
   addActivity,
   addPersona,
   addRelease,
   addStep,
+  addStepToActivity,
   addStory,
   assignPersonaToStory,
+  assignStepToActivity,
   deleteActivity,
   deletePersona,
   deleteRelease,
@@ -271,5 +278,101 @@ describe('operations', () => {
     ];
 
     expect(getOrphanStories(map).map((s) => s.id)).toEqual(['ST-002', 'ST-003']);
+  });
+
+  it('supports story acceptanceCriteria CRUD and preserves criteria across moves and persona deletion', () => {
+    let map = createDefaultStoryMap();
+    const p1 = addPersona(map, { name: 'User' });
+    map = p1.map;
+
+    const s1 = addStory(map, {
+      stepId: 'STEP-01',
+      releaseId: 'REL-01',
+      personaIds: [p1.persona.id],
+      title: 'Auth',
+      description: 'Context for login',
+      acceptanceCriteria: ['  Rejects bad password  ', '', 'Starts session'],
+    });
+    map = s1.map;
+    expect(s1.story.acceptanceCriteria).toEqual(['Rejects bad password', 'Starts session']);
+
+    // Preserved across moveStory and deletePersona
+    map = moveStory(map, s1.story.id, { stepId: 'STEP-02', releaseId: 'REL-01' });
+    map = deletePersona(map, p1.persona.id);
+    expect(map.stories[0]?.acceptanceCriteria).toEqual(['Rejects bad password', 'Starts session']);
+
+    // Updating and clearing acceptanceCriteria
+    map = updateStory(map, s1.story.id, {
+      acceptanceCriteria: ['Updated criterion', '   '],
+    });
+    expect(map.stories[0]?.acceptanceCriteria).toEqual(['Updated criterion']);
+
+    map = updateStory(map, s1.story.id, { acceptanceCriteria: [] });
+    expect(map.stories[0]?.acceptanceCriteria).toBeUndefined();
+    expect('acceptanceCriteria' in (map.stories[0] ?? {})).toBe(false);
+  });
+
+  it('assigns and updates Release colors with deterministic palette fallbacks', () => {
+    let map = createEmptyStoryMap();
+    const r1 = addRelease(map, { title: 'MVP' });
+    map = r1.map;
+    const r2 = addRelease(map, { title: 'V2' });
+    map = r2.map;
+    const r3 = addRelease(map, { title: 'Custom', color: '#ff00aa' });
+    map = r3.map;
+
+    expect(r1.release.color).toBe(RELEASE_COLOR_PALETTE[0]);
+    expect(r2.release.color).toBe(RELEASE_COLOR_PALETTE[1]);
+    expect(r3.release.color).toBe('#ff00aa');
+
+    map = updateRelease(map, r3.release.id, { color: null });
+    expect(map.releases[2]?.color).toBeUndefined();
+    expect(getEffectiveReleaseColor(map.releases[2]!, 2)).toBe(RELEASE_COLOR_PALETTE[2]);
+  });
+
+  it('groups steps into activities contiguously and supports addStepToActivity', () => {
+    let map = createEmptyStoryMap();
+    map = addActivity(map, { title: 'Setup' }).map; // ACT-01
+    map = addActivity(map, { title: 'Empty Activity' }).map; // ACT-02
+    map = addStep(map, { title: 'S1', activityId: 'ACT-01' }).map; // STEP-01
+    map = addStep(map, { title: 'S2' }).map; // STEP-02
+    map = addStep(map, { title: 'S3' }).map; // STEP-03
+    map = addStep(map, { title: 'S4' }).map; // STEP-04
+
+    // Assigning non-adjacent STEP-04 to ACT-01 slides it right after STEP-01
+    const grouped = assignStepToActivity(map, 'STEP-04', 'ACT-01');
+    expect(grouped.steps.map((s) => `${s.id}:${s.activityId ?? '-'}`)).toEqual([
+      'STEP-01:ACT-01',
+      'STEP-04:ACT-01',
+      'STEP-02:-',
+      'STEP-03:-',
+    ]);
+
+    // No-op drop onto current activity returns exact same map reference
+    expect(assignStepToActivity(grouped, 'STEP-04', 'ACT-01')).toBe(grouped);
+
+    // Assigning STEP-03 to empty ACT-02 keeps STEP-03 at its current position
+    const assignedToEmpty = assignStepToActivity(grouped, 'STEP-03', 'ACT-02');
+    expect(assignedToEmpty.steps.map((s) => `${s.id}:${s.activityId ?? '-'}`)).toEqual([
+      'STEP-01:ACT-01',
+      'STEP-04:ACT-01',
+      'STEP-02:-',
+      'STEP-03:ACT-02',
+    ]);
+
+    // Ungrouping clears activityId without reordering; ungrouping again is a no-op
+    const ungrouped = assignStepToActivity(assignedToEmpty, 'STEP-04', null);
+    expect(ungrouped.steps.find((s) => s.id === 'STEP-04')?.activityId).toBeUndefined();
+    expect(assignStepToActivity(ungrouped, 'STEP-04', null)).toBe(ungrouped);
+
+    // addStepToActivity inserts directly after the activity's last existing step
+    const addedToAct1 = addStepToActivity(grouped, { title: 'S5', activityId: 'ACT-01' });
+    expect(addedToAct1.map.steps.map((s) => `${s.id}:${s.activityId ?? '-'}`)).toEqual([
+      'STEP-01:ACT-01',
+      'STEP-04:ACT-01',
+      'STEP-05:ACT-01',
+      'STEP-02:-',
+      'STEP-03:-',
+    ]);
   });
 });

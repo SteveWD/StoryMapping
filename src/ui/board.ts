@@ -1,4 +1,5 @@
 import type { Activity, EntityKind, Step, Story, StoryMap } from '../model/types';
+import { getEffectiveReleaseColor } from '../model/defaults';
 import { getOrphanStories, getStoriesInCell } from '../model/operations';
 import {
   hasActiveFilters,
@@ -10,13 +11,17 @@ import {
 import { renderStoryCard } from './card';
 import type { DragDropManager } from './dragDrop';
 
+const SAFE_HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const DEFAULT_PERSONA_DOT_COLOR = '#64748b';
+
 export interface BoardActions {
   onSelectEntity: (kind: EntityKind, id: string) => void;
   onCopyStoryId: (storyId: string) => void;
   onToggleReleaseCollapsed: (releaseId: string) => void;
+  onPersonaFilterChange: (personaId: string | null) => void;
   onSetQuickAdd: (target: QuickAddTarget | null) => void;
   onQuickAddStory: (stepId: string, releaseId: string, title: string) => void;
-  onQuickAddStep: (title: string) => void;
+  onQuickAddStep: (title: string, activityId?: string) => void;
   onQuickAddRelease: (title: string) => void;
   onQuickAddActivity: (title: string) => void;
   onReassignOrphanStory: (storyId: string, stepId: string, releaseId: string) => void;
@@ -74,6 +79,7 @@ function createInlineQuickAddForm(options: {
 }): HTMLFormElement {
   const form = document.createElement('form');
   form.className = 'quick-add-form';
+  form.addEventListener('click', (event) => event.stopPropagation());
 
   const input = document.createElement('input');
   input.type = 'text';
@@ -82,9 +88,9 @@ function createInlineQuickAddForm(options: {
   input.setAttribute('aria-label', options.placeholder);
 
   input.addEventListener('keydown', (event) => {
+    event.stopPropagation();
     if (event.key === 'Escape') {
       event.preventDefault();
-      event.stopPropagation();
       options.onCancel();
     }
   });
@@ -140,6 +146,11 @@ export function renderBoardScroller(
 ): HTMLElement {
   const { map } = state;
   const personasById = new Map(map.personas.map((p) => [p.id, p]));
+  const releaseColorsById = new Map<string, string>();
+  map.releases.forEach((release, index) => {
+    releaseColorsById.set(release.id, getEffectiveReleaseColor(release, index));
+  });
+
   const filtersActive = hasActiveFilters(state);
   const collapsedSet = new Set(state.collapsedReleaseIds);
   const activePersonaForQuickAdd =
@@ -150,7 +161,67 @@ export function renderBoardScroller(
   const scroller = document.createElement('div');
   scroller.className = 'board-scroller';
 
-  // Surface unassigned activities (0 steps currently assigned) so they stay discoverable & editable
+  // Compact Persona Legend Strip so story card dots are immediately recognizable across the board
+  if (map.personas.length > 0) {
+    const legendBar = document.createElement('div');
+    legendBar.className = 'persona-legend-bar';
+    legendBar.setAttribute('aria-label', 'Persona color legend');
+
+    const legendLabel = document.createElement('span');
+    legendLabel.className = 'persona-legend-label';
+    legendLabel.textContent = 'Personas:';
+    legendBar.append(legendLabel);
+
+    const legendList = document.createElement('div');
+    legendList.className = 'persona-legend-list';
+
+    for (const persona of map.personas) {
+      const isSelected = state.personaFilterId === persona.id;
+      const color =
+        persona.color && SAFE_HEX_COLOR.test(persona.color)
+          ? persona.color
+          : DEFAULT_PERSONA_DOT_COLOR;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'persona-legend-item';
+      if (isSelected) btn.classList.add('active');
+      btn.style.setProperty('--persona-color', color);
+      btn.setAttribute('aria-pressed', String(isSelected));
+      btn.title = persona.description
+        ? `${persona.name} (${persona.id}) — ${persona.description} (Click to filter)`
+        : `${persona.name} (${persona.id}) — Click to filter`;
+      btn.addEventListener('click', () => {
+        actions.onPersonaFilterChange(isSelected ? null : persona.id);
+      });
+
+      const dot = document.createElement('span');
+      dot.className = 'persona-card-dot';
+      dot.style.setProperty('--persona-color', color);
+      dot.setAttribute('aria-hidden', 'true');
+
+      const nameEl = document.createElement('span');
+      nameEl.textContent = persona.name;
+
+      btn.append(dot, nameEl);
+      legendList.append(btn);
+    }
+
+    legendBar.append(legendList);
+
+    if (state.personaFilterId !== null) {
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'btn btn-ghost btn-xs';
+      clearBtn.textContent = 'Clear filter';
+      clearBtn.addEventListener('click', () => actions.onPersonaFilterChange(null));
+      legendBar.append(clearBtn);
+    }
+
+    scroller.append(legendBar);
+  }
+
+  // Surface unassigned activities (0 steps currently assigned) so they stay discoverable, editable & droppable
   const assignedActivityIds = new Set(
     map.steps.map((s) => s.activityId).filter((id): id is string => Boolean(id)),
   );
@@ -175,9 +246,11 @@ export function renderBoardScroller(
         btn.classList.add('entity-selected');
       }
       btn.title = activity.description
-        ? `${activity.title} — ${activity.description} (Click to edit or delete)`
-        : `${activity.title} — 0 steps assigned (Click to edit or delete)`;
+        ? `${activity.title} — ${activity.description} (Drop a step here or click to edit)`
+        : `${activity.title} — 0 steps assigned (Drop a step here or click to edit)`;
       btn.addEventListener('click', () => actions.onSelectEntity('activity', activity.id));
+
+      dragDrop.attachStepActivityDropTarget(btn, activity.id);
 
       const idEl = document.createElement('code');
       idEl.className = 'entity-id-badge';
@@ -196,7 +269,7 @@ export function renderBoardScroller(
 
     const hint = document.createElement('span');
     hint.className = 'unassigned-activities-hint';
-    hint.textContent = 'Click a step header to assign it to an activity.';
+    hint.textContent = 'Drag a step header onto an activity pill to group it, or click to edit.';
 
     bar.append(pills, hint);
     scroller.append(bar);
@@ -285,6 +358,9 @@ export function renderBoardScroller(
 
         if (run.activity) {
           const activity = run.activity;
+          const isAddingStepInActivity =
+            state.quickAdd?.kind === 'step' && state.quickAdd.activityId === activity.id;
+
           cell.classList.add('activity-header-assigned');
           if (
             state.selectedEntity?.kind === 'activity' &&
@@ -295,31 +371,59 @@ export function renderBoardScroller(
           cell.setAttribute('role', 'button');
           cell.tabIndex = 0;
           cell.title = activity.description
-            ? `${activity.title} — ${activity.description}`
-            : activity.title;
+            ? `${activity.title} — ${activity.description} (Drop a step here to group)`
+            : `${activity.title} (Drop a step here to group)`;
           cell.addEventListener('click', () => actions.onSelectEntity('activity', activity.id));
           cell.addEventListener('keydown', (event) => {
+            if (event.target !== cell) return;
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
               actions.onSelectEntity('activity', activity.id);
             }
           });
 
-          const badge = document.createElement('code');
-          badge.className = 'entity-id-badge';
-          badge.textContent = activity.id;
+          dragDrop.attachStepActivityDropTarget(cell, activity.id);
 
-          const title = document.createElement('span');
-          title.className = 'activity-title';
-          title.textContent = activity.title;
+          if (isAddingStepInActivity) {
+            cell.classList.add('activity-header-adding');
+            cell.append(
+              createInlineQuickAddForm({
+                placeholder: `New step in ${activity.title}…`,
+                onSubmit: (title) => actions.onQuickAddStep(title, activity.id),
+                onCancel: () => actions.onSetQuickAdd(null),
+              }),
+            );
+          } else {
+            const badge = document.createElement('code');
+            badge.className = 'entity-id-badge';
+            badge.textContent = activity.id;
 
-          cell.append(badge, title);
+            const title = document.createElement('span');
+            title.className = 'activity-title';
+            title.textContent = activity.title;
+
+            const addStepToActivityBtn = document.createElement('button');
+            addStepToActivityBtn.type = 'button';
+            addStepToActivityBtn.className = 'activity-add-step-btn';
+            addStepToActivityBtn.textContent = '+';
+            addStepToActivityBtn.title = `Add backbone step to "${activity.title}"`;
+            addStepToActivityBtn.setAttribute('aria-label', `Add step to ${activity.title}`);
+            addStepToActivityBtn.addEventListener('click', (event) => {
+              event.stopPropagation();
+              actions.onSetQuickAdd({ kind: 'step', activityId: activity.id });
+            });
+            addStepToActivityBtn.addEventListener('keydown', (event) => event.stopPropagation());
+
+            cell.append(badge, title, addStepToActivityBtn);
+          }
         } else if (run.danglingActivityId) {
           cell.classList.add('activity-header-dangling');
           cell.textContent = `⚠ Missing activity: ${run.danglingActivityId}`;
         } else {
           cell.classList.add('activity-header-ungrouped');
+          cell.title = 'Drop a backbone step here to ungroup it';
           cell.textContent = 'Ungrouped';
+          dragDrop.attachStepActivityDropTarget(cell, null);
         }
 
         grid.append(cell);
@@ -386,8 +490,8 @@ export function renderBoardScroller(
       stepCell.setAttribute('role', 'button');
       stepCell.tabIndex = 0;
       stepCell.title = step.description
-        ? `${step.title} — ${step.description} (Drag to reorder)`
-        : `${step.title} (Drag to reorder)`;
+        ? `${step.title} — ${step.description} (Drag to reorder or drop onto an activity)`
+        : `${step.title} (Drag to reorder or drop onto an activity)`;
       stepCell.addEventListener('click', () => actions.onSelectEntity('step', step.id));
       stepCell.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -432,7 +536,7 @@ export function renderBoardScroller(
     // Trailing + Add Step header cell
     const addStepCell = document.createElement('div');
     addStepCell.className = 'step-header-cell step-add-cell';
-    if (state.quickAdd?.kind === 'step') {
+    if (state.quickAdd?.kind === 'step' && !state.quickAdd.activityId) {
       addStepCell.append(
         createInlineQuickAddForm({
           placeholder: 'New step title…',
@@ -455,10 +559,12 @@ export function renderBoardScroller(
     for (const release of map.releases) {
       const isCollapsed = collapsedSet.has(release.id);
       const releaseStories = map.stories.filter((s) => s.releaseId === release.id);
+      const releaseColor = releaseColorsById.get(release.id)!;
 
       const releaseHeader = document.createElement('div');
-      releaseHeader.className = 'release-header-cell';
+      releaseHeader.className = 'release-header-cell release-header-accent';
       releaseHeader.dataset.releaseId = release.id;
+      releaseHeader.style.setProperty('--release-color', releaseColor);
       if (isCollapsed) releaseHeader.classList.add('release-collapsed');
       if (state.selectedEntity?.kind === 'release' && state.selectedEntity.id === release.id) {
         releaseHeader.classList.add('entity-selected');
@@ -481,6 +587,11 @@ export function renderBoardScroller(
         actions.onToggleReleaseCollapsed(release.id);
       });
 
+      const colorDot = document.createElement('span');
+      colorDot.className = 'release-color-dot';
+      colorDot.style.setProperty('--release-color', releaseColor);
+      colorDot.setAttribute('aria-hidden', 'true');
+
       const idBadge = document.createElement('code');
       idBadge.className = 'entity-id-badge';
       idBadge.textContent = release.id;
@@ -490,7 +601,7 @@ export function renderBoardScroller(
       countEl.textContent = String(releaseStories.length);
       countEl.title = `${releaseStories.length} ${releaseStories.length === 1 ? 'story' : 'stories'} in ${release.title}`;
 
-      releaseTop.append(toggleBtn, idBadge, countEl);
+      releaseTop.append(toggleBtn, colorDot, idBadge, countEl);
 
       const titleBtn = document.createElement('button');
       titleBtn.type = 'button';
@@ -549,6 +660,7 @@ export function renderBoardScroller(
               );
               const card = renderStoryCard(story, {
                 personasById,
+                releaseColor,
                 selected:
                   state.selectedEntity?.kind === 'story' && state.selectedEntity.id === story.id,
                 dimmed: filtersActive && !matches,
@@ -678,8 +790,10 @@ export function renderBoardScroller(
         state.personaFilterId,
         state.searchQuery,
       );
+      const validReleaseColor = releaseColorsById.get(story.releaseId);
       const card = renderStoryCard(story, {
         personasById,
+        releaseColor: validReleaseColor,
         selected: state.selectedEntity?.kind === 'story' && state.selectedEntity.id === story.id,
         dimmed: filtersActive && !matches,
         highlighted: filtersActive && matches,

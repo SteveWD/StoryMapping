@@ -64,16 +64,19 @@
     {
       "id": "REL-01",
       "title": "MVP",
-      "description": "Minimum usable workflow for a single freelancer"
+      "description": "Minimum usable workflow for a single freelancer",
+      "color": "#2563eb"
     },
     {
       "id": "REL-02",
       "title": "Polish & Automation",
-      "description": "Time-saving automation and better client experience"
+      "description": "Time-saving automation and better client experience",
+      "color": "#0d9488"
     },
     {
       "id": "REL-03",
-      "title": "Future"
+      "title": "Future",
+      "color": "#7c3aed"
     }
   ],
   "stories": [
@@ -85,7 +88,11 @@
         "PER-01"
       ],
       "title": "Add and edit client contact details",
-      "description": "Store client name, email, and billing address."
+      "description": "Store client name, email, and billing address so they can be reused across invoices.",
+      "acceptanceCriteria": [
+        "Can create a client with required name and valid email address",
+        "Can update existing client billing details without altering past invoices"
+      ]
     },
     {
       "id": "INV-002",
@@ -105,7 +112,12 @@
         "PER-02"
       ],
       "title": "Create line-item invoice and export PDF",
-      "description": "Support quantity, unit price, tax rate, and printable PDF layout."
+      "description": "Allow building itemized invoices with totals and sharing a clean printable PDF.",
+      "acceptanceCriteria": [
+        "Calculates line totals, subtotal, tax amount, and grand total automatically",
+        "Exports a formatted PDF containing client details, invoice number, and due date",
+        "Prevents exporting an invoice with zero line items"
+      ]
     },
     {
       "id": "INV-004",
@@ -133,7 +145,11 @@
       "personaIds": [
         "PER-01"
       ],
-      "title": "Mark invoice paid and flag overdue balances"
+      "title": "Mark invoice paid and flag overdue balances",
+      "acceptanceCriteria": [
+        "Recording payment date marks the invoice status as Paid",
+        "Unpaid invoices past their due date are visually highlighted as Overdue"
+      ]
     },
     {
       "id": "INV-007",

@@ -1,9 +1,11 @@
 import type { Persona, Story } from '../model/types';
 
 const SAFE_HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const DEFAULT_PERSONA_DOT_COLOR = '#64748b';
 
 export interface StoryCardContext {
   personasById: ReadonlyMap<string, Persona>;
+  releaseColor?: string;
   selected: boolean;
   dimmed: boolean;
   highlighted: boolean;
@@ -38,37 +40,40 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export function createPersonaChip(
+/**
+ * Renders a compact, high-contrast colored dot for a persona assigned to a story card.
+ * Shows rich hover tooltip + aria-label with persona name, ID, and optional description.
+ */
+export function createPersonaDot(
   personaId: string,
   personasById: ReadonlyMap<string, Persona>,
 ): HTMLSpanElement {
   const persona = personasById.get(personaId);
-  const chip = document.createElement('span');
+  const dot = document.createElement('span');
 
   if (!persona) {
-    chip.className = 'persona-chip persona-chip-unresolved';
-    chip.title = `Unresolved persona reference: ${personaId}`;
-    chip.textContent = `? ${personaId}`;
-    return chip;
+    dot.className = 'persona-card-dot persona-card-dot-unresolved';
+    dot.setAttribute('role', 'img');
+    dot.setAttribute('aria-label', `Unresolved persona reference ${personaId}`);
+    dot.title = `Unresolved persona reference: ${personaId}`;
+    dot.textContent = '!';
+    return dot;
   }
 
-  chip.className = 'persona-chip';
-  chip.title = persona.description ? `${persona.name} (${persona.id}) — ${persona.description}` : `${persona.name} (${persona.id})`;
+  const color =
+    persona.color && SAFE_HEX_COLOR.test(persona.color)
+      ? persona.color
+      : DEFAULT_PERSONA_DOT_COLOR;
 
-  if (persona.color && SAFE_HEX_COLOR.test(persona.color)) {
-    chip.style.setProperty('--persona-color', persona.color);
-    chip.classList.add('persona-chip-colored');
-  }
+  dot.className = 'persona-card-dot';
+  dot.style.setProperty('--persona-color', color);
+  dot.setAttribute('role', 'img');
+  dot.setAttribute('aria-label', `${persona.name} (${persona.id})`);
+  dot.title = persona.description
+    ? `${persona.name} (${persona.id}) — ${persona.description}`
+    : `${persona.name} (${persona.id})`;
 
-  const dot = document.createElement('span');
-  dot.className = 'persona-dot';
-  dot.setAttribute('aria-hidden', 'true');
-
-  const label = document.createElement('span');
-  label.textContent = persona.name;
-
-  chip.append(dot, label);
-  return chip;
+  return dot;
 }
 
 export function renderStoryCard(story: Story, context: StoryCardContext): HTMLElement {
@@ -76,6 +81,11 @@ export function renderStoryCard(story: Story, context: StoryCardContext): HTMLEl
   card.className = 'story-card';
   card.dataset.storyId = story.id;
   card.tabIndex = 0;
+
+  if (context.releaseColor && SAFE_HEX_COLOR.test(context.releaseColor)) {
+    card.style.setProperty('--release-color', context.releaseColor);
+    card.classList.add('story-card-release-accent');
+  }
 
   if (context.selected) card.classList.add('story-card-selected');
   if (context.dimmed) card.classList.add('story-card-dimmed');
@@ -91,7 +101,7 @@ export function renderStoryCard(story: Story, context: StoryCardContext): HTMLEl
     }
   });
 
-  // Header row: Copyable ID badge + description indicator
+  // Header row: Copyable ID badge + description/criteria indicators
   const header = document.createElement('div');
   header.className = 'story-card-header';
 
@@ -115,13 +125,31 @@ export function renderStoryCard(story: Story, context: StoryCardContext): HTMLEl
 
   header.append(idBtn);
 
-  if (story.description) {
-    const descIndicator = document.createElement('span');
-    descIndicator.className = 'story-desc-indicator';
-    descIndicator.title = story.description;
-    descIndicator.setAttribute('aria-label', 'Has description');
-    descIndicator.textContent = '≡';
-    header.append(descIndicator);
+  const criteriaCount = story.acceptanceCriteria?.length ?? 0;
+  if (story.description || criteriaCount > 0) {
+    const indicators = document.createElement('div');
+    indicators.className = 'story-card-indicators';
+
+    if (story.description) {
+      const descIndicator = document.createElement('span');
+      descIndicator.className = 'story-desc-indicator';
+      descIndicator.title = story.description;
+      descIndicator.setAttribute('aria-label', 'Has description');
+      descIndicator.textContent = '≡';
+      indicators.append(descIndicator);
+    }
+
+    if (criteriaCount > 0) {
+      const acIndicator = document.createElement('span');
+      acIndicator.className = 'story-ac-indicator';
+      const label = `${criteriaCount} acceptance ${criteriaCount === 1 ? 'criterion' : 'criteria'}`;
+      acIndicator.setAttribute('aria-label', label);
+      acIndicator.title = `${label}:\n• ${story.acceptanceCriteria!.join('\n• ')}`;
+      acIndicator.textContent = `✓ ${criteriaCount}`;
+      indicators.append(acIndicator);
+    }
+
+    header.append(indicators);
   }
 
   // Title
@@ -132,14 +160,14 @@ export function renderStoryCard(story: Story, context: StoryCardContext): HTMLEl
 
   card.append(header, titleEl);
 
-  // Persona chips
+  // Compact persona color dots
   if (story.personaIds && story.personaIds.length > 0) {
-    const chipsRow = document.createElement('div');
-    chipsRow.className = 'story-card-personas';
+    const dotsRow = document.createElement('div');
+    dotsRow.className = 'story-card-personas';
     for (const pid of story.personaIds) {
-      chipsRow.append(createPersonaChip(pid, context.personasById));
+      dotsRow.append(createPersonaDot(pid, context.personasById));
     }
-    card.append(chipsRow);
+    card.append(dotsRow);
   }
 
   // Orphan badge if applicable

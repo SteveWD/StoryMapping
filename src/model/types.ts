@@ -43,6 +43,7 @@ export interface Release extends WithExtraFields {
   id: string;
   title: string;
   description?: string;
+  color?: string;
 }
 
 export interface Story extends WithExtraFields {
@@ -52,6 +53,7 @@ export interface Story extends WithExtraFields {
   personaIds?: string[];
   title: string;
   description?: string;
+  acceptanceCriteria?: string[];
 }
 
 export interface StoryMap extends WithExtraFields {

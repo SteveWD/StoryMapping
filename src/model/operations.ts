@@ -20,7 +20,7 @@ import {
   normalizeStoryIdPrefix,
   parsePrefixedIdNumber,
 } from './ids';
-import { pickNextPersonaColor } from './defaults';
+import { pickNextPersonaColor, pickNextReleaseColor } from './defaults';
 
 function clampIndex(index: number, length: number): number {
   if (length <= 0) return 0;
@@ -56,6 +56,20 @@ function normalizePersonaIds(personaIds: readonly string[] | undefined): string[
     if (id.length > 0 && !seen.has(id)) {
       seen.add(id);
       cleaned.push(id);
+    }
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function normalizeAcceptanceCriteria(
+  criteria: readonly string[] | undefined,
+): string[] | undefined {
+  if (!criteria || criteria.length === 0) return undefined;
+  const cleaned: string[] = [];
+  for (const entry of criteria) {
+    const trimmed = entry.trim();
+    if (trimmed.length > 0) {
+      cleaned.push(trimmed);
     }
   }
   return cleaned.length > 0 ? cleaned : undefined;
@@ -242,6 +256,9 @@ export function deletePersona(map: StoryMap, personaId: string): StoryMap {
     }
     if (story.description !== undefined) {
       updated.description = story.description;
+    }
+    if (story.acceptanceCriteria && story.acceptanceCriteria.length > 0) {
+      updated.acceptanceCriteria = [...story.acceptanceCriteria];
     }
     return updated;
   });
@@ -467,6 +484,86 @@ export function moveStep(map: StoryMap, stepId: string, toIndex: number): StoryM
   return reorderSteps(map, fromIndex, toIndex);
 }
 
+/**
+ * Atomically assigns (or clears) `step.activityId`. When assigning to an
+ * activity that already has steps elsewhere in the backbone, slides the step
+ * immediately after that activity's last step so the activity stays a single
+ * contiguous header. Returns the original map on no-op.
+ */
+export function assignStepToActivity(
+  map: StoryMap,
+  stepId: string,
+  activityId: string | null,
+): StoryMap {
+  const stepIndex = map.steps.findIndex((step) => step.id === stepId);
+  if (stepIndex === -1) return map;
+
+  const currentStep = map.steps[stepIndex]!;
+  const currentActivityId = cleanOptionalText(currentStep.activityId);
+  const nextActivityId = activityId === null ? undefined : cleanOptionalText(activityId);
+
+  if (currentActivityId === nextActivityId) {
+    return map;
+  }
+
+  const updatedStep: Step = copyExtraFields(currentStep, {
+    id: currentStep.id,
+    title: currentStep.title,
+  });
+  if (nextActivityId !== undefined) {
+    updatedStep.activityId = nextActivityId;
+  }
+  if (currentStep.description !== undefined) {
+    updatedStep.description = currentStep.description;
+  }
+
+  const remaining = map.steps.filter((step) => step.id !== stepId);
+
+  let insertIndex = stepIndex;
+  if (nextActivityId !== undefined) {
+    let lastMatchIndex = -1;
+    for (let i = 0; i < remaining.length; i += 1) {
+      if (remaining[i]?.activityId === nextActivityId) {
+        lastMatchIndex = i;
+      }
+    }
+    if (lastMatchIndex !== -1) {
+      insertIndex = lastMatchIndex + 1;
+    }
+  }
+
+  const nextSteps = [...remaining];
+  nextSteps.splice(Math.max(0, Math.min(insertIndex, nextSteps.length)), 0, updatedStep);
+
+  return copyExtraFields(map, {
+    ...map,
+    steps: nextSteps,
+  });
+}
+
+/**
+ * Adds a new backbone step already assigned to `activityId`, inserted directly
+ * after that activity's last existing step (or appended if the activity has no steps).
+ */
+export function addStepToActivity(
+  map: StoryMap,
+  input: { title: string; activityId: string; description?: string; id?: string },
+): { map: StoryMap; step: Step } {
+  let lastMatchIndex = -1;
+  for (let i = 0; i < map.steps.length; i += 1) {
+    if (map.steps[i]?.activityId === input.activityId) {
+      lastMatchIndex = i;
+    }
+  }
+  return addStep(map, {
+    id: input.id,
+    title: input.title,
+    description: input.description,
+    activityId: input.activityId,
+    insertAt: lastMatchIndex !== -1 ? lastMatchIndex + 1 : undefined,
+  });
+}
+
 export interface DeleteStepOptions {
   reassignToStepId?: string;
 }
@@ -514,6 +611,7 @@ export interface AddReleaseInput {
   id?: string;
   title: string;
   description?: string;
+  color?: string;
   insertAt?: number;
 }
 
@@ -530,6 +628,14 @@ export function addRelease(
   const description = cleanOptionalText(input.description);
   if (description !== undefined) {
     release.description = description;
+  }
+
+  const color =
+    input.color === undefined
+      ? pickNextReleaseColor(map.releases)
+      : cleanOptionalText(input.color);
+  if (color !== undefined) {
+    release.color = color;
   }
 
   const nextReleases = [...map.releases];
@@ -555,6 +661,7 @@ export function addRelease(
 export interface UpdateReleasePatch {
   title?: string;
   description?: string | null;
+  color?: string | null;
 }
 
 export function updateRelease(
@@ -580,6 +687,16 @@ export function updateRelease(
           : release.description;
     if (nextDescription !== undefined) {
       updated.description = nextDescription;
+    }
+
+    const nextColor =
+      patch.color === null
+        ? undefined
+        : patch.color !== undefined
+          ? cleanOptionalText(patch.color)
+          : release.color;
+    if (nextColor !== undefined) {
+      updated.color = nextColor;
     }
 
     return updated;
@@ -681,6 +798,7 @@ export interface AddStoryInput {
   releaseId: string;
   title: string;
   description?: string;
+  acceptanceCriteria?: string[];
   personaIds?: string[];
   insertAtInCell?: number;
 }
@@ -719,6 +837,11 @@ export function addStory(map: StoryMap, input: AddStoryInput): { map: StoryMap; 
     story.description = description;
   }
 
+  const acceptanceCriteria = normalizeAcceptanceCriteria(input.acceptanceCriteria);
+  if (acceptanceCriteria !== undefined) {
+    story.acceptanceCriteria = acceptanceCriteria;
+  }
+
   const nextStories = insertStoryIntoCell(map.stories, story, input.insertAtInCell);
   const nextMeta = copyExtraFields(map.meta, {
     ...map.meta,
@@ -739,6 +862,7 @@ export interface UpdateStoryPatch {
   id?: string;
   title?: string;
   description?: string | null;
+  acceptanceCriteria?: string[] | null;
   stepId?: string;
   releaseId?: string;
   personaIds?: string[] | null;
@@ -788,6 +912,18 @@ export function updateStory(map: StoryMap, storyId: string, patch: UpdateStoryPa
           : story.description;
     if (nextDescription !== undefined) {
       updated.description = nextDescription;
+    }
+
+    const nextCriteria =
+      patch.acceptanceCriteria === null
+        ? undefined
+        : patch.acceptanceCriteria !== undefined
+          ? normalizeAcceptanceCriteria(patch.acceptanceCriteria)
+          : story.acceptanceCriteria
+            ? [...story.acceptanceCriteria]
+            : undefined;
+    if (nextCriteria !== undefined) {
+      updated.acceptanceCriteria = nextCriteria;
     }
 
     if (nextStepId !== story.stepId || nextReleaseId !== story.releaseId) {
@@ -880,6 +1016,9 @@ export function moveStory(map: StoryMap, storyId: string, target: MoveStoryTarge
   });
   if (existing.personaIds) {
     moved.personaIds = [...existing.personaIds];
+  }
+  if (existing.acceptanceCriteria) {
+    moved.acceptanceCriteria = [...existing.acceptanceCriteria];
   }
 
   const nextStories = insertStoryIntoCell(remaining, moved, target.indexInCell);
@@ -990,6 +1129,9 @@ export function deduplicateStoryPersonaRefs(map: StoryMap): StoryMap {
     if (story.description !== undefined) {
       updated.description = story.description;
     }
+    if (story.acceptanceCriteria && story.acceptanceCriteria.length > 0) {
+      updated.acceptanceCriteria = [...story.acceptanceCriteria];
+    }
     return updated;
   });
 
@@ -1036,6 +1178,9 @@ export function removeDanglingPersonaRefs(
     }
     if (story.description !== undefined) {
       updated.description = story.description;
+    }
+    if (story.acceptanceCriteria && story.acceptanceCriteria.length > 0) {
+      updated.acceptanceCriteria = [...story.acceptanceCriteria];
     }
     return updated;
   });

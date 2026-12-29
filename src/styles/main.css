@@ -1761,4 +1761,263 @@ body,
   border-top: 1px solid var(--border-subtle);
 }
 
+/* --------------------------------------------------------------------------
+ * Phase 5: Story Criteria, Persona Dots & Legend, Release Accent Bars & Activity DnD
+ * -------------------------------------------------------------------------- */
+
+/* Release-colored top bar on story cards */
+.story-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.story-card-release-accent {
+  padding-top: 13px;
+}
+
+.story-card-release-accent::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--release-color, var(--accent));
+}
+
+/* Story card header indicators (description + acceptance criteria count) */
+.story-card-indicators {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.story-ac-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  line-height: 1.3;
+}
+
+/* Compact high-contrast persona color dots on story cards */
+.story-card-personas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.persona-card-dot {
+  --persona-color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--persona-color);
+  box-shadow: 0 0 0 1.5px var(--bg-surface), 0 0 0 2.5px color-mix(in srgb, var(--persona-color) 45%, var(--border-strong));
+  flex-shrink: 0;
+  cursor: default;
+}
+
+.persona-card-dot-unresolved {
+  width: 15px;
+  height: 15px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border: 1.5px solid var(--warn-border);
+  box-shadow: none;
+  font-size: 0.64rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Board Persona Color Legend Bar */
+.persona-legend-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 7px 14px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.persona-legend-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.persona-legend-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.persona-legend-item {
+  --persona-color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.persona-legend-item:hover {
+  border-color: var(--persona-color);
+  color: var(--text-primary);
+}
+
+.persona-legend-item.active {
+  background: color-mix(in srgb, var(--persona-color) 16%, transparent);
+  border-color: var(--persona-color);
+  color: var(--text-primary);
+}
+
+.persona-legend-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Release swimlane header color accent */
+.release-header-accent {
+  border-left: 4px solid var(--release-color, var(--accent));
+  padding-left: 11px;
+}
+
+.release-color-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--release-color, var(--accent));
+  flex-shrink: 0;
+}
+
+/* Activity header + step quick-add & step-to-activity drop highlight */
+.activity-add-step-btn {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.72;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.activity-header-assigned:hover .activity-add-step-btn,
+.activity-add-step-btn:focus-visible {
+  opacity: 1;
+}
+
+.activity-add-step-btn:hover {
+  background: var(--bg-surface);
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}
+
+.activity-header-adding {
+  padding: 0 8px;
+  cursor: default;
+}
+
+.activity-header-adding .quick-add-form {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+}
+
+.activity-header-adding .quick-add-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 0.78rem;
+}
+
+.activity-header-adding .quick-add-controls {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 3px;
+}
+
+.activity-header-adding .quick-add-controls .btn-sm {
+  height: 28px;
+  padding: 0 8px;
+}
+
+.activity-header-cell.drop-activity-active,
+.unassigned-activity-pill.drop-activity-active {
+  background: var(--accent-soft) !important;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: var(--accent-text);
+}
+
+/* Acceptance Criteria list editor in Editor Drawer */
+.criteria-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.criteria-empty {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.criteria-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.criteria-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  font-size: 0.8rem;
+}
+
+.criteria-item-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+
 

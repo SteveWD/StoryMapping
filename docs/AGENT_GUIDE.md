@@ -44,7 +44,8 @@ A story map is a flat, human-readable JSON file validated against [`schemas/stor
     {
       "id": "REL-01",
       "title": "MVP",
-      "description": "Minimum usable release"
+      "description": "Minimum usable release",
+      "color": "#2563eb"
     }
   ],
   "stories": [
@@ -56,7 +57,11 @@ A story map is a flat, human-readable JSON file validated against [`schemas/stor
         "PER-01"
       ],
       "title": "Sign up with email and password",
-      "description": "Optional notes or acceptance criteria."
+      "description": "Allow new users to create an account for their personal workspace.",
+      "acceptanceCriteria": [
+        "Rejects invalid email formats with an inline validation error",
+        "Hashes passwords before persistence and starts an authenticated session"
+      ]
     }
   ]
 }
@@ -100,7 +105,10 @@ A story map is a flat, human-readable JSON file validated against [`schemas/stor
 - **Optional fields:**
   - Omit `description`, `activityId`, and `color` when empty/unused.
   - Omit `personaIds` on a story when no personas are assigned (avoid `"personaIds": []`).
+  - Omit `acceptanceCriteria` on a story when empty (avoid `"acceptanceCriteria": []`). Keep `description` focused on context/user intent and place verifiable outcomes in `acceptanceCriteria` (ordered array of non-empty strings, serialized after `description`).
+  - Optional `color` on `personas` and `releases` must be a 3- or 6-digit hex color (`#2563eb`). Release colors style both the release swimlane header and the top bar of story cards in that release.
   - Keep `personas` and `activities` present as `[]` when empty.
+  - Keep steps belonging to the same `activityId` contiguous in the `steps` array so each activity renders as a single spanning header.
 - **JSON formatting:** 2-space indentation, standard key order (matching the example above), and a trailing newline (`\n`).
 
 ---

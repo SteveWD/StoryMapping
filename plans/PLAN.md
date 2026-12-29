@@ -363,54 +363,54 @@ StoryMapping/
 
 **Exit criteria:** [x] End-to-end workflow verified: create map in browser -> save `storymap.json` -> edit externally (simulating an agent adding/moving stories) -> reload in browser -> verify clean rendering, intact IDs, and minimal git diff on re-save.
 
-### Phase 5: Story Detail & Card Visual Enhancements
+### Phase 5: Story Detail & Card Visual Enhancements (Complete)
 **Goal:** Enrich story definitions and improve at-a-glance readability on the board for both human authoring and AI agent implementation.
 
 #### Separate Story Descriptions & Acceptance Criteria
-- [ ] **Schema & Domain Model** (`schemas/storymap.schema.json`, `src/model/types.ts`, `src/model/validate.ts`, `src/model/serialize.ts`, `src/model/operations.ts`):
+- [x] **Schema & Domain Model** (`schemas/storymap.schema.json`, `src/model/types.ts`, `src/model/validate.ts`, `src/model/serialize.ts`, `src/model/operations.ts`):
   - Add an optional `acceptanceCriteria?: string[]` field on `Story` (ordered list of verifiable criteria strings, omitted when empty) as a backwards-compatible additive change to `schemaVersion: 1`, keeping `description` focused on context and user intent.
   - Validate `acceptanceCriteria` gracefully on import (ignore/warn on non-array or invalid entries without blocking load) and serialize deterministically after `description`.
   - Support reading/updating `acceptanceCriteria` in `addStory()` and `updateStory()` (trimming entries and omitting when empty), and include criteria text in `storyMatchesFilters()` (`src/state/store.ts`).
-- [ ] **Editor Drawer & Story Card UI** (`src/ui/editorDrawer.ts`, `src/ui/card.ts`, `src/styles/main.css`):
+- [x] **Editor Drawer & Story Card UI** (`src/ui/editorDrawer.ts`, `src/ui/card.ts`, `src/styles/main.css`):
   - Separate the Story Editor's current `"Description / Acceptance Criteria"` field into a dedicated **Description** textarea and a dedicated **Acceptance Criteria** list editor (add, edit, reorder, and remove individual criteria, integrated with `flushPendingEdits()`).
   - Display a subtle acceptance-criteria indicator/count on story cards alongside the description indicator when criteria are present.
-- [ ] **Sample, Agent Docs & Tests** (`examples/sample-storymap.json`, `docs/AGENT_GUIDE.md`, `tests/`):
+- [x] **Sample, Agent Docs & Tests** (`examples/sample-storymap.json`, `docs/AGENT_GUIDE.md`, `tests/`):
   - Populate sample `acceptanceCriteria` entries in `examples/sample-storymap.json` and document the field and conventions in `docs/AGENT_GUIDE.md`.
   - Add unit tests covering schema conformance, validation recovery, CRUD/serialization round-tripping, and search filtering for `acceptanceCriteria`.
 
 #### Persona Color Dots on Story Cards
-- [ ] **Compact Persona Dot Indicators on Cards** (`src/ui/card.ts`, `src/styles/main.css`):
+- [x] **Compact Persona Dot Indicators on Cards** (`src/ui/card.ts`, `src/styles/main.css`):
   - Display each assigned persona on a story card as a crisp, clearly visible colored dot matching that persona's configured `color` (with a sensible default accent when `color` is unset) in the card layout so you can scan persona ownership across the board without visual clutter.
   - Include rich hover tooltips and `aria-label`s on each dot showing the persona's name, ID, and optional description (e.g., `Freelancer (PER-01)`), and render a distinct warning indicator for any unresolved `personaId` references.
   - Ensure dots remain high-contrast and legible in both light and dark themes (subtle ring/border around each dot and clean wrapping/spacing when a story belongs to multiple personas).
-- [ ] **Board Legend / Color Consistency** (`src/ui/toolbar.ts`, `src/ui/personaDrawer.ts`, `src/styles/main.css`):
+- [x] **Board Legend / Color Consistency** (`src/ui/toolbar.ts`, `src/ui/personaDrawer.ts`, `src/styles/main.css`):
   - Keep persona colors consistent across story card dots, the persona filter/legend, and the Persona Manager so dot colors are immediately recognizable across the whole UI.
 
 #### Release-Colored Top Bar on Story Cards
-- [ ] **Release Color Schema & Domain Support** (`schemas/storymap.schema.json`, `src/model/types.ts`, `src/model/defaults.ts`, `src/model/validate.ts`, `src/model/serialize.ts`, `src/model/operations.ts`):
+- [x] **Release Color Schema & Domain Support** (`schemas/storymap.schema.json`, `src/model/types.ts`, `src/model/defaults.ts`, `src/model/validate.ts`, `src/model/serialize.ts`, `src/model/operations.ts`):
   - Add an optional `color?: string` field (3- or 6-digit hex, matching `Persona.color`) to `Release` as a backwards-compatible additive change to `schemaVersion: 1`.
   - Provide a curated default release color palette (`RELEASE_COLOR_PALETTE` + `pickNextReleaseColor()`) so new releases receive distinct colors automatically and existing maps without explicit release colors still render distinct fallback colors cleanly.
   - Validate invalid hex values on `Release.color` with recoverable `INVALID_COLOR` warnings, serialize deterministically, and support `color` in `addRelease()` and `updateRelease()`.
-- [ ] **Release Color Picker & Swimlane Accent** (`src/ui/editorDrawer.ts`, `src/ui/board.ts`, `src/styles/main.css`):
+- [x] **Release Color Picker & Swimlane Accent** (`src/ui/editorDrawer.ts`, `src/ui/board.ts`, `src/styles/main.css`):
   - Add swatch + custom hex color selection to the Release Slice editor in `editorDrawer.ts` (reusing the persona color picker pattern).
   - Display a matching color accent on each Release Swimlane header so release colors are visually linked between swimlanes and cards.
-- [ ] **Colored Top Bar on Story Cards** (`src/ui/card.ts`, `src/ui/board.ts`, `src/styles/main.css`):
+- [x] **Colored Top Bar on Story Cards** (`src/ui/card.ts`, `src/ui/board.ts`, `src/styles/main.css`):
   - Render a clean colored top bar along the top edge of each story card (via a `--release-color` CSS custom property, clipped cleanly to the card's rounded top corners) matching the color of the release slice the story belongs to.
   - Preserve release-color display for orphan stories that still have a valid `releaseId` (falling back to warning styling when `releaseId` is missing), and ensure clear legibility in both light and dark themes.
-- [ ] **Sample, Agent Docs & Tests** (`examples/sample-storymap.json`, `docs/AGENT_GUIDE.md`, `tests/`):
+- [x] **Sample, Agent Docs & Tests** (`examples/sample-storymap.json`, `docs/AGENT_GUIDE.md`, `tests/`):
   - Add release colors to `examples/sample-storymap.json`, document optional `color` on `releases` in `docs/AGENT_GUIDE.md`, and add unit/schema tests for release color validation, defaults, CRUD, and serialization.
 
 #### Drag-and-Drop Grouping of Steps into Activities (Auto-Contiguous)
-- [ ] **Atomic Contiguous Assignment Operation** (`src/model/operations.ts`, `tests/operations.test.ts`):
+- [x] **Atomic Contiguous Assignment Operation** (`src/model/operations.ts`, `tests/operations.test.ts`):
   - Add a pure `assignStepToActivity(map, stepId, activityId | null)` operation that assigns (or clears) `step.activityId` and, when assigning to an activity that already has steps elsewhere, automatically slides the step immediately after that activity's last step so the activity stays a single contiguous header (committed as one atomic undoable action).
   - Use `assignStepToActivity()` consistently from both board drag-and-drop and the Step Editor's `Activity Group` dropdown, and ignore no-op drops onto the step's current activity.
-- [ ] **Board Drop Targets & Contextual Step Quick-Add** (`src/ui/dragDrop.ts`, `src/ui/board.ts`, `src/state/store.ts`, `src/main.ts`, `src/styles/main.css`):
+- [x] **Board Drop Targets & Contextual Step Quick-Add** (`src/ui/dragDrop.ts`, `src/ui/board.ts`, `src/state/store.ts`, `src/main.ts`, `src/styles/main.css`):
   - Make **Activity header cells**, **Unassigned Activity pills**, and **`Ungrouped` header cells** drop targets for dragged backbone steps (with clear drop highlight styling): dropping onto an activity assigns and groups the step contiguously; dropping onto `Ungrouped` clears `step.activityId`.
   - Add a subtle `+` action on each Activity header to quick-add a new backbone step already assigned to that activity and inserted directly at the end of its columns.
-- [ ] **Unit Tests** (`tests/operations.test.ts`, `tests/dragDrop.test.ts`):
+- [x] **Unit Tests** (`tests/operations.test.ts`, `tests/dragDrop.test.ts`):
   - Cover contiguous repositioning when assigning a non-adjacent step to an existing activity, keeping position when assigning to an empty activity, ungrouping, no-op detection, and single-step undo of assignment + move.
 
-**Exit criteria:** [ ] Stories support independent descriptions and structured acceptance criteria in the JSON schema, browser editor, search, and card indicators (backwards-compatible with existing `storymap.json` files); story cards clearly show each assigned persona via its corresponding colored dot with accessible tooltips; each story card renders a release-colored top bar aligned with its Release Slice's color in both light and dark themes; and backbone steps can be grouped/ungrouped via drag-and-drop onto Activity headers/pills (or quick-added directly into an Activity) while keeping activities automatically contiguous in a single undoable action.
+**Exit criteria:** [x] Stories support independent descriptions and structured acceptance criteria in the JSON schema, browser editor, search, and card indicators (backwards-compatible with existing `storymap.json` files); story cards clearly show each assigned persona via its corresponding colored dot with accessible tooltips; each story card renders a release-colored top bar aligned with its Release Slice's color in both light and dark themes; and backbone steps can be grouped/ungrouped via drag-and-drop onto Activity headers/pills (or quick-added directly into an Activity) while keeping activities automatically contiguous in a single undoable action.
 
 ---
 

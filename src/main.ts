@@ -8,8 +8,10 @@ import {
   addPersona,
   addRelease,
   addStep,
+  addStepToActivity,
   addStory,
   assignPersonaToStory,
+  assignStepToActivity,
   clearDanglingActivityRefs,
   deduplicateStoryPersonaRefs,
   deleteActivity,
@@ -296,6 +298,21 @@ function bootstrap(): void {
       const nextMap = moveStep(store.getState().map, stepId, toIndex);
       store.commitMap(nextMap);
     },
+    onAssignStepToActivity: (stepId, activityId) => {
+      flushActiveEditor();
+      const currentMap = store.getState().map;
+      const nextMap = assignStepToActivity(currentMap, stepId, activityId);
+      if (nextMap === currentMap) return;
+      store.commitMap(nextMap);
+      if (activityId) {
+        const activity = nextMap.activities.find((a) => a.id === activityId);
+        store.showToast(
+          activity ? `Grouped ${stepId} under ${activity.title}` : `Assigned ${stepId} to ${activityId}`,
+        );
+      } else {
+        store.showToast(`Ungrouped ${stepId}`);
+      }
+    },
     onMoveRelease: (releaseId, toIndex) => {
       const nextMap = moveRelease(store.getState().map, releaseId, toIndex);
       store.commitMap(nextMap);
@@ -500,6 +517,7 @@ function bootstrap(): void {
             void handleCopyStoryId(storyId);
           },
           onToggleReleaseCollapsed: (releaseId) => store.toggleReleaseCollapsed(releaseId),
+          onPersonaFilterChange: (personaId) => store.setPersonaFilter(personaId),
           onSetQuickAdd: (target) => store.setQuickAdd(target),
           onQuickAddStory: (stepId, releaseId, title) => {
             const current = store.getState();
@@ -516,8 +534,11 @@ function bootstrap(): void {
             store.commitMap(nextMap);
             store.showToast(`Added ${story.id}`);
           },
-          onQuickAddStep: (title) => {
-            const { map: nextMap, step } = addStep(store.getState().map, { title });
+          onQuickAddStep: (title, activityId) => {
+            const currentMap = store.getState().map;
+            const { map: nextMap, step } = activityId
+              ? addStepToActivity(currentMap, { title, activityId })
+              : addStep(currentMap, { title });
             store.commitMap(nextMap);
             store.setQuickAdd(null);
             store.showToast(`Added step ${step.id}`);
@@ -628,7 +649,18 @@ function bootstrap(): void {
             store.showToast(`Created & assigned ${added.persona.name}`);
           },
           onUpdateStep: (stepId, patch) => {
-            store.commitMap(updateStep(store.getState().map, stepId, patch));
+            const currentMap = store.getState().map;
+            const { activityId, ...textPatch } = patch;
+            let nextMap = currentMap;
+            if (textPatch.title !== undefined || textPatch.description !== undefined) {
+              nextMap = updateStep(nextMap, stepId, textPatch);
+            }
+            if (activityId !== undefined) {
+              nextMap = assignStepToActivity(nextMap, stepId, activityId);
+            }
+            if (nextMap !== currentMap) {
+              store.commitMap(nextMap);
+            }
           },
           onMoveStep: (stepId, toIndex) => {
             store.commitMap(moveStep(store.getState().map, stepId, toIndex));

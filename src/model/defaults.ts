@@ -2,9 +2,12 @@ import {
   DEFAULT_STORY_ID_PREFIX,
   SCHEMA_VERSION,
   type Persona,
+  type Release,
   type StoryMap,
 } from './types';
 import { normalizeStoryIdPrefix } from './ids';
+
+const SAFE_HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 export const PERSONA_COLOR_PALETTE = [
   '#3b82f6', // blue
@@ -15,6 +18,17 @@ export const PERSONA_COLOR_PALETTE = [
   '#ec4899', // pink
   '#06b6d4', // cyan
   '#84cc16', // lime
+] as const;
+
+export const RELEASE_COLOR_PALETTE = [
+  '#2563eb', // royal blue
+  '#0d9488', // teal
+  '#d97706', // amber
+  '#7c3aed', // violet
+  '#e11d48', // rose
+  '#16a34a', // green
+  '#0284c7', // sky
+  '#ea580c', // orange
 ] as const;
 
 export function pickNextPersonaColor(existingPersonas: readonly Pick<Persona, 'color'>[]): string {
@@ -31,6 +45,38 @@ export function pickNextPersonaColor(existingPersonas: readonly Pick<Persona, 'c
   }
 
   return PERSONA_COLOR_PALETTE[existingPersonas.length % PERSONA_COLOR_PALETTE.length]!;
+}
+
+export function pickNextReleaseColor(existingReleases: readonly Pick<Release, 'color'>[]): string {
+  const usedColors = new Set(
+    existingReleases
+      .map((r) => r.color?.toLowerCase())
+      .filter((color): color is string => Boolean(color)),
+  );
+
+  for (const color of RELEASE_COLOR_PALETTE) {
+    if (!usedColors.has(color.toLowerCase())) {
+      return color;
+    }
+  }
+
+  return RELEASE_COLOR_PALETTE[existingReleases.length % RELEASE_COLOR_PALETTE.length]!;
+}
+
+/**
+ * Returns the effective hex accent color for a release slice, falling back
+ * deterministically to `RELEASE_COLOR_PALETTE` when `release.color` is unset
+ * or invalid.
+ */
+export function getEffectiveReleaseColor(
+  release: Pick<Release, 'color'>,
+  index: number,
+): string {
+  if (release.color && SAFE_HEX_COLOR.test(release.color)) {
+    return release.color;
+  }
+  const safeIdx = Math.abs(index) % RELEASE_COLOR_PALETTE.length;
+  return RELEASE_COLOR_PALETTE[safeIdx]!;
 }
 
 export interface CreateStoryMapOptions {
@@ -96,8 +142,17 @@ export function createDefaultStoryMap(options: CreateStoryMapOptions = {}): Stor
   ];
 
   map.releases = [
-    { id: 'REL-01', title: 'MVP', description: 'Minimum viable release' },
-    { id: 'REL-02', title: 'Release 2' },
+    {
+      id: 'REL-01',
+      title: 'MVP',
+      description: 'Minimum viable release',
+      color: RELEASE_COLOR_PALETTE[0],
+    },
+    {
+      id: 'REL-02',
+      title: 'Release 2',
+      color: RELEASE_COLOR_PALETTE[1],
+    },
   ];
 
   return map;

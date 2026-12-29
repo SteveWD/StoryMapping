@@ -177,6 +177,11 @@
         "description": {
           "type": "string",
           "description": "Optional goals or scope notes for the release."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$",
+          "description": "Optional hex accent color for the release swimlane and story card top bar."
         }
       }
     },
@@ -212,7 +217,15 @@
         },
         "description": {
           "type": "string",
-          "description": "Optional detail, notes, or acceptance criteria."
+          "description": "Optional context, intent, and background notes for the story."
+        },
+        "acceptanceCriteria": {
+          "type": "array",
+          "description": "Optional ordered list of verifiable acceptance criteria. Omitted when empty.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     }

@@ -60,11 +60,14 @@ describe('serialize & schema conformance', () => {
       releaseId: 'REL-01',
       personaIds: [p1.persona.id],
       title: 'First story',
-      description: 'Acceptance criteria',
+      description: 'Context for the story',
+      acceptanceCriteria: ['Criterion one', 'Criterion two'],
     }).map;
 
     const richObj = JSON.parse(serializeStoryMap(richMap));
     expect(validateAgainstSchema(richObj), JSON.stringify(validateAgainstSchema.errors)).toBe(true);
+    expect(richObj.stories[0].acceptanceCriteria).toEqual(['Criterion one', 'Criterion two']);
+    expect(richObj.releases[0].color).toMatch(/^#[0-9a-fA-F]{6}$/);
   });
 
   it('rejects schema-violating documents in JSON Schema validation', () => {

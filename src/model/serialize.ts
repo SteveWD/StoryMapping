@@ -107,6 +107,9 @@ function serializeRelease(release: Release): Record<string, unknown> {
   if (release.description !== undefined && release.description.length > 0) {
     out.description = release.description;
   }
+  if (release.color !== undefined && release.color.length > 0) {
+    out.color = release.color;
+  }
   return appendSortedExtras(out, release[EXTRA_FIELDS]);
 }
 
@@ -122,6 +125,9 @@ function serializeStory(story: Story): Record<string, unknown> {
   out.title = story.title;
   if (story.description !== undefined && story.description.length > 0) {
     out.description = story.description;
+  }
+  if (story.acceptanceCriteria && story.acceptanceCriteria.length > 0) {
+    out.acceptanceCriteria = [...story.acceptanceCriteria];
   }
   return appendSortedExtras(out, story[EXTRA_FIELDS]);
 }

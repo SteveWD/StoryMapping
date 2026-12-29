@@ -11,6 +11,7 @@ export type DragPayload =
 export interface DragDropCallbacks {
   onMoveStory: (storyId: string, stepId: string, releaseId: string, indexInCell?: number) => void;
   onMoveStep: (stepId: string, toIndex: number) => void;
+  onAssignStepToActivity: (stepId: string, activityId: string | null) => void;
   onMoveRelease: (releaseId: string, toIndex: number) => void;
 }
 
@@ -114,6 +115,7 @@ const ALL_DROP_CLASSES = [
   'drop-top',
   'drop-bottom',
   'drop-cell-active',
+  'drop-activity-active',
 ] as const;
 
 export interface DragDropManager {
@@ -131,6 +133,7 @@ export interface DragDropManager {
     stepId: string,
     getStepIds: () => string[],
   ) => void;
+  attachStepActivityDropTarget: (targetEl: HTMLElement, activityId: string | null) => void;
   attachReleaseDragAndDrop: (
     releaseEl: HTMLElement,
     releaseId: string,
@@ -326,6 +329,34 @@ export function createDragDropManager(callbacks: DragDropCallbacks): DragDropMan
     });
   }
 
+  function attachStepActivityDropTarget(targetEl: HTMLElement, activityId: string | null): void {
+    targetEl.addEventListener('dragover', (event) => {
+      const payload = getPayload(event);
+      if (!payload || payload.kind !== 'step') return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      targetEl.classList.add('drop-activity-active');
+    });
+
+    targetEl.addEventListener('dragleave', (event) => {
+      const related = event.relatedTarget as Node | null;
+      if (related && targetEl.contains(related)) return;
+      targetEl.classList.remove('drop-activity-active');
+    });
+
+    targetEl.addEventListener('drop', (event) => {
+      const payload = getPayload(event);
+      if (!payload || payload.kind !== 'step') return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      callbacks.onAssignStepToActivity(payload.stepId, activityId);
+      finishDrag();
+    });
+  }
+
   function attachReleaseDragAndDrop(
     releaseEl: HTMLElement,
     releaseId: string,
@@ -393,6 +424,7 @@ export function createDragDropManager(callbacks: DragDropCallbacks): DragDropMan
     attachStoryCardDropTarget,
     attachCellDropTarget,
     attachStepDragAndDrop,
+    attachStepActivityDropTarget,
     attachReleaseDragAndDrop,
   };
 }

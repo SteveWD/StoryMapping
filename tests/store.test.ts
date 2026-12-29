@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultStoryMap } from '../src/model/defaults';
-import { addPersona, addStory, deleteStep, deleteStory } from '../src/model/operations';
+import {
+  addActivity,
+  addPersona,
+  addStep,
+  addStory,
+  assignStepToActivity,
+  deleteStep,
+  deleteStory,
+} from '../src/model/operations';
 import { slugifyFilename } from '../src/io/fileService';
 import {
   DRAFT_STORAGE_KEY,
@@ -50,6 +58,7 @@ describe('store & filtering', () => {
       personaIds: [p1.persona.id],
       title: 'Create invoice PDF',
       description: 'Include tax calculation',
+      acceptanceCriteria: ['Prevents exporting empty line items'],
     });
     map = s1.map;
 
@@ -71,8 +80,10 @@ describe('store & filtering', () => {
     expect(storyMatchesFilters(s1.story, personasById, null, 'PER-01')).toBe(true);
     expect(storyMatchesFilters(s2.story, personasById, null, 'freelancer')).toBe(false);
 
-    // Search by description
+    // Search by description and acceptance criteria
     expect(storyMatchesFilters(s1.story, personasById, null, 'tax')).toBe(true);
+    expect(storyMatchesFilters(s1.story, personasById, null, 'empty line items')).toBe(true);
+    expect(storyMatchesFilters(s2.story, personasById, null, 'empty line items')).toBe(false);
 
     // Persona dropdown filter
     expect(storyMatchesFilters(s1.story, personasById, p1.persona.id, '')).toBe(true);
@@ -247,6 +258,39 @@ describe('store & filtering', () => {
 
     store.commitMap(deleteStep(store.getState().map, 'STEP-01'));
     expect(store.getState().quickAdd).toBeNull();
+
+    store.destroy();
+  });
+
+  it('undoes atomic assignStepToActivity assignment and contiguous move in one step', () => {
+    let initial = createDefaultStoryMap();
+    initial = addActivity(initial, { title: 'Phase A' }).map; // ACT-01
+    initial = assignStepToActivity(initial, 'STEP-01', 'ACT-01');
+    initial = addStep(initial, { title: 'Late Step' }).map; // STEP-04
+
+    const store = new Store({
+      initialMap: initial,
+      restoreDraft: false,
+      persistDraft: false,
+    });
+
+    const grouped = assignStepToActivity(store.getState().map, 'STEP-04', 'ACT-01');
+    store.commitMap(grouped);
+    expect(store.getState().map.steps.map((s) => `${s.id}:${s.activityId ?? '-'}`)).toEqual([
+      'STEP-01:ACT-01',
+      'STEP-04:ACT-01',
+      'STEP-02:-',
+      'STEP-03:-',
+    ]);
+
+    // Single undo restores both original order and ungrouped activityId
+    expect(store.undo()).toBe(true);
+    expect(store.getState().map.steps.map((s) => `${s.id}:${s.activityId ?? '-'}`)).toEqual([
+      'STEP-01:ACT-01',
+      'STEP-02:-',
+      'STEP-03:-',
+      'STEP-04:-',
+    ]);
 
     store.destroy();
   });

@@ -39,7 +39,7 @@ const META_KNOWN_KEYS = new Set([
 const PERSONA_KNOWN_KEYS = new Set(['id', 'name', 'description', 'color']);
 const ACTIVITY_KNOWN_KEYS = new Set(['id', 'title', 'description']);
 const STEP_KNOWN_KEYS = new Set(['id', 'activityId', 'title', 'description']);
-const RELEASE_KNOWN_KEYS = new Set(['id', 'title', 'description']);
+const RELEASE_KNOWN_KEYS = new Set(['id', 'title', 'description', 'color']);
 const STORY_KNOWN_KEYS = new Set([
   'id',
   'stepId',
@@ -47,6 +47,7 @@ const STORY_KNOWN_KEYS = new Set([
   'personaIds',
   'title',
   'description',
+  'acceptanceCriteria',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -288,6 +289,16 @@ export function validateStoryMap(map: StoryMap): ValidationResult {
         entityId: release.id,
       });
     }
+    if (release.color !== undefined && !HEX_COLOR_PATTERN.test(release.color)) {
+      issues.push({
+        severity: 'warning',
+        code: 'INVALID_COLOR',
+        message: `Release "${release.id}" has an invalid hex color "${release.color}".`,
+        path: `${basePath}.color`,
+        entityKind: 'release',
+        entityId: release.id,
+      });
+    }
   });
 
   map.stories.forEach((story, index) => {
@@ -351,6 +362,20 @@ export function validateStoryMap(map: StoryMap): ValidationResult {
             entityKind: 'story',
             entityId: story.id,
             referencedId: pid,
+          });
+        }
+      });
+    }
+    if (story.acceptanceCriteria && story.acceptanceCriteria.length > 0) {
+      story.acceptanceCriteria.forEach((criterion, acIndex) => {
+        if (!criterion.trim()) {
+          issues.push({
+            severity: 'warning',
+            code: 'INVALID_ENTITY_ENTRY',
+            message: `Story "${story.id}" has an empty acceptance criterion at index ${acIndex}.`,
+            path: `${basePath}.acceptanceCriteria[${acIndex}]`,
+            entityKind: 'story',
+            entityId: story.id,
           });
         }
       });
@@ -561,6 +586,8 @@ export function parseRawStoryMap(raw: unknown): {
     const release: Release = { id, title };
     const description = normalizeOptionalString(item.description);
     if (description !== undefined) release.description = description;
+    const color = normalizeOptionalString(item.color);
+    if (color !== undefined) release.color = color;
 
     const extras = collectUnknownFields(item, RELEASE_KNOWN_KEYS, path, issues, 'release', id);
     releases.push(attachExtraFields(release, extras));
@@ -620,6 +647,38 @@ export function parseRawStoryMap(raw: unknown): {
 
     const description = normalizeOptionalString(item.description);
     if (description !== undefined) story.description = description;
+
+    if (item.acceptanceCriteria !== undefined) {
+      if (Array.isArray(item.acceptanceCriteria)) {
+        const validCriteria: string[] = [];
+        item.acceptanceCriteria.forEach((entry, acIndex) => {
+          if (typeof entry === 'string' && entry.trim().length > 0) {
+            validCriteria.push(entry.trim());
+          } else {
+            issues.push({
+              severity: 'warning',
+              code: 'INVALID_ENTITY_ENTRY',
+              message: `Ignored invalid acceptanceCriteria entry at ${path}.acceptanceCriteria[${acIndex}].`,
+              path: `${path}.acceptanceCriteria[${acIndex}]`,
+              entityKind: 'story',
+              entityId: id,
+            });
+          }
+        });
+        if (validCriteria.length > 0) {
+          story.acceptanceCriteria = validCriteria;
+        }
+      } else {
+        issues.push({
+          severity: 'warning',
+          code: 'INVALID_ENTITY_ENTRY',
+          message: `Story "${id || path}" has non-array acceptanceCriteria; ignoring invalid value.`,
+          path: `${path}.acceptanceCriteria`,
+          entityKind: 'story',
+          entityId: id,
+        });
+      }
+    }
 
     const extras = collectUnknownFields(item, STORY_KNOWN_KEYS, path, issues, 'story', id);
     stories.push(attachExtraFields(story, extras));
