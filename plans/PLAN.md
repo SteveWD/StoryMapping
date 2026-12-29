@@ -328,7 +328,7 @@ StoryMapping/
 
 **Exit criteria:** [x] Can load `examples/sample-storymap.json`, inspect the full map and persona tags, filter/search stories by ID, persona, or text, and download an identical canonical JSON file.
 
-### Phase 3: Full Authoring, Editing & Drag-and-Drop (Complete)
+### Phase 3: Full Authoring, Editing & Drag-and-Drop (Review Follow-ups Pending)
 **Goal:** Make the app a fast, complete single-user story mapping tool.
 - [x] Implement inline quick-add for stories, steps, releases, and activities.
 - [x] Build `src/ui/personaDrawer.ts` to create, edit, color-tag, and safely delete persona definitions.
@@ -336,7 +336,16 @@ StoryMapping/
 - [x] Implement `src/ui/dragDrop.ts` for moving stories across `(Step, Release)` cells and reordering stories, steps, and releases, plus keyboard-accessible move controls.
 - [x] Wire undo/redo (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`) and `beforeunload` warning when there are unsaved changes.
 
-**Exit criteria:** [x] Full map creation from scratch (including defining personas and attaching them to stories), reorganization via drag-and-drop, undo/redo, and round-trip JSON save/load work smoothly.
+#### Review Follow-ups (complete before Phase 4)
+- [ ] **Prevent unsaved drawer text loss and swallowed board clicks** (`src/ui/editorDrawer.ts`, `src/main.ts`): Flush pending text edits before `onClose`, move buttons, quick-create persona, step `Activity Group` select, and `Ctrl/Cmd+S`; avoid rebuilding `boardSlot` during `mousedown`/`blur` in a way that swallows clicks when switching directly to another card on the board.
+- [ ] **Fix clipped `+ Activity` inline quick-add form** (`src/ui/board.ts`, `src/styles/main.css`): Style `.activity-add-cell .quick-add-form` as a compact horizontal row so the input and submit/cancel controls fit cleanly inside `.activity-header-cell`'s 44px height instead of clipping.
+- [ ] **Confirm before discarding unsaved work on file open/drop** (`src/main.ts`): Call `confirmDiscardIfDirty()` in `handleOpenFile()` and `attachWindowFileDrop`'s `onFileRead` (matching `New` and `Sample`).
+- [ ] **Check Story ID overrides against all entity collections** (`src/ui/editorDrawer.ts`): Validate duplicate IDs case-insensitively across `personas`, `activities`, `steps`, `releases`, and `stories` (matching `validateStoryMap()`).
+- [ ] **Ignore no-op story drops and fix card `dragleave` flicker** (`src/ui/dragDrop.ts`, `src/main.ts`): Guard `attachStoryCardDropTarget`'s `dragleave` with `cardEl.contains(related)` and skip `store.commitMap()` when a story drop does not change placement or order.
+- [ ] **Make newly created and unassigned Activities discoverable/editable** (`src/ui/board.ts`, `src/main.ts`): Auto-select newly created activities in the editor drawer and surface unassigned activities in the UI so they can be viewed, edited, or deleted even when 0 steps are assigned.
+- [ ] **Polish minor drawer UI and accessibility details** (`src/ui/editorDrawer.ts`, `src/ui/personaDrawer.ts`): Align Activity reorder button arrows/labels (`↑ Move Up` / `↓ Move Down`) and add `aria-label` attributes to persona `↑` / `↓` reorder buttons.
+
+**Exit criteria:** [x] Full map creation from scratch (including defining personas and attaching them to stories), reorganization via drag-and-drop, undo/redo, and round-trip JSON save/load work smoothly. (Pending review follow-ups above before starting Phase 4.)
 
 ### Phase 4: Agent Workflow Polish & Static Packaging
 **Goal:** Make collaborating with an AI agent on other projects' `storymap.json` files seamless.
