@@ -10,6 +10,7 @@ import {
   addStep,
   addStory,
   clearDanglingActivityRefs,
+  deduplicateStoryPersonaRefs,
   getOrphanStories,
   reassignAllOrphanStories,
   removeDanglingPersonaRefs,
@@ -136,16 +137,21 @@ describe('Phase 4 recovery operations & agent round-trip workflow', () => {
     let healed = dupFixed.map;
     expect(healed.meta.nextStoryNumber).toBe(3);
 
-    // 2. Clean unresolved & duplicate persona references
+    // 2. Deduplicate persona refs WITHOUT silently deleting dangling PER-99
+    healed = deduplicateStoryPersonaRefs(healed);
+    expect(healed.stories[0]?.personaIds).toEqual(['PER-01', 'PER-99']);
+    expect(healed.stories[1]?.personaIds).toEqual(['PER-99']);
+
+    // 3. Remove unresolved persona references explicitly
     healed = removeDanglingPersonaRefs(healed);
     expect(healed.stories[0]?.personaIds).toEqual(['PER-01']);
     expect(healed.stories[1]?.personaIds).toBeUndefined();
 
-    // 3. Ungroup steps with missing activity references
+    // 4. Ungroup steps with missing activity references
     healed = clearDanglingActivityRefs(healed);
     expect(healed.steps[1]?.activityId).toBeUndefined();
 
-    // 4. Reassign orphan stories (preserving valid releaseId REL-02 on APP-002)
+    // 5. Reassign orphan stories (preserving valid releaseId REL-02 on APP-002)
     healed = reassignAllOrphanStories(healed, 'STEP-01', 'REL-01');
     expect(getOrphanStories(healed)).toHaveLength(0);
     const reassignedStory = healed.stories.find((s) => s.id === 'APP-002');

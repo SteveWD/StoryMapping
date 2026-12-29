@@ -84,6 +84,7 @@ export function renderStoryCard(story: Story, context: StoryCardContext): HTMLEl
 
   card.addEventListener('click', () => context.onSelect(story.id));
   card.addEventListener('keydown', (event) => {
+    if (event.target !== card) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       context.onSelect(story.id);

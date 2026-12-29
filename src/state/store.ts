@@ -54,6 +54,7 @@ export interface AppState {
   validation: ValidationResult;
   validationBannerOpen: boolean;
   loadError: ValidationResult | null;
+  loadErrorTitle: string | null;
   themePreference: ThemePreference;
   resolvedTheme: ResolvedTheme;
   toast: ToastMessage | null;
@@ -251,6 +252,7 @@ export class Store {
       validation: initialValidation,
       validationBannerOpen: initialValidation.issues.length > 0,
       loadError: null,
+      loadErrorTitle: null,
       themePreference,
       resolvedTheme,
       toast: null,
@@ -361,6 +363,7 @@ export class Store {
         personaFilterId: personaFilterStillValid ? this.state.personaFilterId : null,
         validation,
         loadError: null,
+        loadErrorTitle: null,
       },
       true,
     );
@@ -388,6 +391,7 @@ export class Store {
         validation,
         validationBannerOpen: validation.issues.length > 0,
         loadError: null,
+        loadErrorTitle: null,
       },
       true,
     );
@@ -402,8 +406,11 @@ export class Store {
     });
   }
 
-  setLoadError(validation: ValidationResult | null): void {
-    this.setState({ loadError: validation });
+  setLoadError(validation: ValidationResult | null, title?: string): void {
+    this.setState({
+      loadError: validation,
+      loadErrorTitle: validation ? (title ?? null) : null,
+    });
   }
 
   undo(): boolean {

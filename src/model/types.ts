@@ -71,6 +71,7 @@ export type ValidationSeverity = 'error' | 'warning';
 
 export type ValidationIssueCode =
   | 'INVALID_JSON'
+  | 'FILE_IO_ERROR'
   | 'INVALID_ROOT'
   | 'UNSUPPORTED_SCHEMA_VERSION'
   | 'MISSING_REQUIRED_COLLECTION'

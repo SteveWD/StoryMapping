@@ -693,6 +693,7 @@ export function renderBoardScroller(
         const quickFixForm = document.createElement('form');
         quickFixForm.className = 'orphan-reassign-bar';
         quickFixForm.addEventListener('click', (event) => event.stopPropagation());
+        quickFixForm.addEventListener('keydown', (event) => event.stopPropagation());
 
         const stepSelect = document.createElement('select');
         stepSelect.className = 'select-input select-xs';

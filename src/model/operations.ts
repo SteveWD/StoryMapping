@@ -959,8 +959,50 @@ export function reassignAllOrphanStories(
 }
 
 /**
+ * Removes duplicate persona IDs within each story's `personaIds` while preserving
+ * first-seen order and leaving dangling persona references untouched.
+ */
+export function deduplicateStoryPersonaRefs(map: StoryMap): StoryMap {
+  let changed = false;
+
+  const nextStories = map.stories.map((story) => {
+    if (!story.personaIds || story.personaIds.length <= 1) return story;
+
+    const seen = new Set<string>();
+    const deduped: string[] = [];
+    for (const pid of story.personaIds) {
+      if (!seen.has(pid)) {
+        seen.add(pid);
+        deduped.push(pid);
+      }
+    }
+
+    if (deduped.length === story.personaIds.length) return story;
+
+    changed = true;
+    const updated: Story = copyExtraFields(story, {
+      id: story.id,
+      stepId: story.stepId,
+      releaseId: story.releaseId,
+      title: story.title,
+      personaIds: deduped,
+    });
+    if (story.description !== undefined) {
+      updated.description = story.description;
+    }
+    return updated;
+  });
+
+  if (!changed) return map;
+  return copyExtraFields(map, {
+    ...map,
+    stories: nextStories,
+  });
+}
+
+/**
  * Removes dangling persona references (either a specific `targetPersonaId` or
- * all undefined persona IDs) and deduplicates `personaIds` on all stories.
+ * all undefined persona IDs) from all stories, omitting `personaIds` when empty.
  */
 export function removeDanglingPersonaRefs(
   map: StoryMap,
@@ -972,22 +1014,15 @@ export function removeDanglingPersonaRefs(
   const nextStories = map.stories.map((story) => {
     if (!story.personaIds || story.personaIds.length === 0) return story;
 
-    const seen = new Set<string>();
-    const filtered: string[] = [];
-    for (const pid of story.personaIds) {
+    const filtered = story.personaIds.filter((pid) => {
       const isDangling = !validPersonas.has(pid);
-      const shouldRemove =
-        targetPersonaId !== undefined ? pid === targetPersonaId && isDangling : isDangling;
-      if (shouldRemove) continue;
-      if (!seen.has(pid)) {
-        seen.add(pid);
-        filtered.push(pid);
+      if (targetPersonaId !== undefined) {
+        return !(pid === targetPersonaId && isDangling);
       }
-    }
+      return !isDangling;
+    });
 
-    const sameLength = filtered.length === story.personaIds.length;
-    const sameOrder = sameLength && filtered.every((pid, idx) => pid === story.personaIds![idx]);
-    if (sameOrder) return story;
+    if (filtered.length === story.personaIds.length) return story;
 
     changed = true;
     const updated: Story = copyExtraFields(story, {

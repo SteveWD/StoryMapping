@@ -347,7 +347,7 @@ StoryMapping/
 
 **Exit criteria:** [x] Full map creation from scratch (including defining personas and attaching them to stories), reorganization via drag-and-drop, undo/redo, and round-trip JSON save/load work smoothly.
 
-### Phase 4: Agent Workflow Polish & Static Packaging (Review Follow-ups Pending)
+### Phase 4: Agent Workflow Polish & Static Packaging (Complete)
 **Goal:** Make collaborating with an AI agent on other projects' `storymap.json` files seamless.
 - [x] Add progressive **File System Access API** support (`Open Local File`, `Save` in-place via `Ctrl/Cmd+S`, `Reload from Disk` to pull in changes made by an AI agent).
 - [x] Add recovery UI for orphan stories, unresolved persona references, or duplicate IDs introduced by manual/agent edits.
@@ -355,13 +355,13 @@ StoryMapping/
 - [x] Verify static production build (`npm run build` -> `dist/`).
 
 #### Review Follow-ups
-- [ ] **Prevent story card `keydown` from swallowing child control activation** (`src/ui/card.ts`, `src/ui/board.ts`): Guard `card`'s `Enter`/`Space` handler with `if (event.target !== card) return;` (and stop `keydown` propagation on `quickFixForm`) so keyboard users can operate orphan `<select>` dropdowns, `Reassign` buttons, and story ID copy badges.
-- [ ] **Guard `Create <id>` recovery actions against global ID collisions and invalid IDs** (`src/main.ts`, `src/ui/validationBanner.ts`): Only offer/execute `Create <id>` for dangling persona or activity references when `isValidEntityId(id) && !isEntityIdInUse(map, id)`; otherwise offer only `Remove ref` / `Ungroup`.
-- [ ] **Report accurate headings and codes for Save/Reload I/O errors** (`src/main.ts`, `src/ui/validationBanner.ts`, `src/model/types.ts`): Distinguish file I/O / permission errors from JSON parse errors so failed saves or reloads do not display `"Could not load JSON file"` with code `INVALID_JSON`.
-- [ ] **Keep `Deduplicate` scoped to duplicate persona refs only** (`src/model/operations.ts`, `src/ui/validationBanner.ts`, `src/main.ts`): Add a dedicated `deduplicateStoryPersonaRefs(map)` operation so clicking `Deduplicate` on `DUPLICATE_PERSONA_REF` does not silently delete unrelated `DANGLING_PERSONA_REF` entries.
-- [ ] **Polish `Save As` download fallback & `AGENT_GUIDE.md` example** (`src/main.ts`, `docs/AGENT_GUIDE.md`): Unlink `activeFileHandle` (or avoid falsely marking the linked disk file clean) if `Save As` falls back to a browser download, and update `docs/AGENT_GUIDE.md`'s example `"nextStoryNumber"` from `4` to `2` to match its single `APP-001` story.
+- [x] **Prevent story card `keydown` from swallowing child control activation** (`src/ui/card.ts`, `src/ui/board.ts`): Guard `card`'s `Enter`/`Space` handler with `if (event.target !== card) return;` (and stop `keydown` propagation on `quickFixForm`) so keyboard users can operate orphan `<select>` dropdowns, `Reassign` buttons, and story ID copy badges.
+- [x] **Guard `Create <id>` recovery actions against global ID collisions and invalid IDs** (`src/main.ts`, `src/ui/validationBanner.ts`): Only offer/execute `Create <id>` for dangling persona or activity references when `isValidEntityId(id) && !isEntityIdInUse(map, id)`; otherwise offer only `Remove ref` / `Ungroup`.
+- [x] **Report accurate headings and codes for Save/Reload I/O errors** (`src/main.ts`, `src/ui/validationBanner.ts`, `src/model/types.ts`): Distinguish file I/O / permission errors from JSON parse errors so failed saves or reloads do not display `"Could not load JSON file"` with code `INVALID_JSON`.
+- [x] **Keep `Deduplicate` scoped to duplicate persona refs only** (`src/model/operations.ts`, `src/ui/validationBanner.ts`, `src/main.ts`): Add a dedicated `deduplicateStoryPersonaRefs(map)` operation so clicking `Deduplicate` on `DUPLICATE_PERSONA_REF` does not silently delete unrelated `DANGLING_PERSONA_REF` entries.
+- [x] **Polish `Save As` download fallback & `AGENT_GUIDE.md` example** (`src/main.ts`, `docs/AGENT_GUIDE.md`): Unlink `activeFileHandle` (or avoid falsely marking the linked disk file clean) if `Save As` falls back to a browser download, and update `docs/AGENT_GUIDE.md`'s example `"nextStoryNumber"` from `4` to `2` to match its single `APP-001` story.
 
-**Exit criteria:** [x] End-to-end workflow verified: create map in browser -> save `storymap.json` -> edit externally (simulating an agent adding/moving stories) -> reload in browser -> verify clean rendering, intact IDs, and minimal git diff on re-save. (Pending review follow-ups above.)
+**Exit criteria:** [x] End-to-end workflow verified: create map in browser -> save `storymap.json` -> edit externally (simulating an agent adding/moving stories) -> reload in browser -> verify clean rendering, intact IDs, and minimal git diff on re-save.
 
 ---
 

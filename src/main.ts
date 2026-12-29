@@ -1,6 +1,7 @@
 import './styles/main.css';
 import sampleStoryMapRaw from '../examples/sample-storymap.json?raw';
 import { importStoryMap } from './model/serialize';
+import { isEntityIdInUse, isValidEntityId } from './model/ids';
 import { buildValidationResult } from './model/validate';
 import {
   addActivity,
@@ -10,6 +11,7 @@ import {
   addStory,
   assignPersonaToStory,
   clearDanglingActivityRefs,
+  deduplicateStoryPersonaRefs,
   deleteActivity,
   deletePersona,
   deleteRelease,
@@ -150,7 +152,7 @@ function bootstrap(): void {
   ): void {
     const result = importStoryMap(content);
     if (!result.ok) {
-      store.setLoadError(result.validation);
+      store.setLoadError(result.validation, 'Could not load JSON file (keeping current map)');
       return;
     }
 
@@ -183,10 +185,11 @@ function bootstrap(): void {
         buildValidationResult([
           {
             severity: 'error',
-            code: 'INVALID_JSON',
+            code: 'FILE_IO_ERROR',
             message: `Failed to open file: ${message}`,
           },
         ]),
+        'Could not open file (keeping current map)',
       );
     }
   }
@@ -203,10 +206,11 @@ function bootstrap(): void {
         buildValidationResult([
           {
             severity: 'error',
-            code: 'INVALID_JSON',
+            code: 'FILE_IO_ERROR',
             message: `Failed to reload from disk: ${message}`,
           },
         ]),
+        'Could not reload file from disk (keeping current map)',
       );
     }
   }
@@ -234,6 +238,8 @@ function bootstrap(): void {
 
       if (result.handle) {
         activeFileHandle = result.handle;
+      } else if (forceSaveAs && result.mode === 'download') {
+        activeFileHandle = null;
       }
       store.markSaved(result.fileName, result.updatedAt, activeFileHandle !== null);
       store.showToast(
@@ -247,10 +253,11 @@ function bootstrap(): void {
         buildValidationResult([
           {
             severity: 'error',
-            code: 'INVALID_JSON',
+            code: 'FILE_IO_ERROR',
             message: `Failed to save file: ${message}`,
           },
         ]),
+        'Could not save file to disk',
       );
     }
   }
@@ -368,8 +375,10 @@ function bootstrap(): void {
     if (!prev) return true;
     return (
       prev.loadError !== next.loadError ||
+      prev.loadErrorTitle !== next.loadErrorTitle ||
       prev.validation !== next.validation ||
-      prev.validationBannerOpen !== next.validationBannerOpen
+      prev.validationBannerOpen !== next.validationBannerOpen ||
+      (next.validationBannerOpen && prev.map !== next.map)
     );
   }
 
@@ -401,7 +410,7 @@ function bootstrap(): void {
         onCreateMissingPersona: (personaId) => {
           flushActiveEditor();
           const currentMap = store.getState().map;
-          if (currentMap.personas.some((p) => p.id.toUpperCase() === personaId.toUpperCase())) {
+          if (!isValidEntityId(personaId) || isEntityIdInUse(currentMap, personaId)) {
             return;
           }
           const { map: nextMap, persona } = addPersona(currentMap, {
@@ -418,13 +427,19 @@ function bootstrap(): void {
           store.showToast(
             personaId
               ? `Removed unresolved persona "${personaId}" references`
-              : 'Cleaned unresolved/duplicate persona references',
+              : 'Removed unresolved persona references',
           );
+        },
+        onDeduplicatePersonaRefs: () => {
+          flushActiveEditor();
+          const nextMap = deduplicateStoryPersonaRefs(store.getState().map);
+          store.commitMap(nextMap);
+          store.showToast('Removed duplicate persona references');
         },
         onCreateMissingActivity: (activityId) => {
           flushActiveEditor();
           const currentMap = store.getState().map;
-          if (currentMap.activities.some((a) => a.id.toUpperCase() === activityId.toUpperCase())) {
+          if (!isValidEntityId(activityId) || isEntityIdInUse(currentMap, activityId)) {
             return;
           }
           const { map: nextMap, activity } = addActivity(currentMap, {
@@ -701,10 +716,11 @@ function bootstrap(): void {
         buildValidationResult([
           {
             severity: 'error',
-            code: 'INVALID_JSON',
+            code: 'FILE_IO_ERROR',
             message,
           },
         ]),
+        'Could not open dropped file (keeping current map)',
       );
     },
   });

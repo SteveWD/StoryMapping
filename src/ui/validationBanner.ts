@@ -1,4 +1,5 @@
-import type { EntityKind, ValidationIssue, ValidationResult } from '../model/types';
+import type { EntityKind, StoryMap, ValidationIssue, ValidationResult } from '../model/types';
+import { isEntityIdInUse, isValidEntityId } from '../model/ids';
 import type { AppState } from '../state/store';
 
 export interface ValidationBannerActions {
@@ -7,6 +8,7 @@ export interface ValidationBannerActions {
   onResolveDuplicateIds: () => void;
   onCreateMissingPersona: (personaId: string) => void;
   onRemoveDanglingPersonaRefs: (personaId?: string) => void;
+  onDeduplicatePersonaRefs: () => void;
   onCreateMissingActivity: (activityId: string) => void;
   onClearDanglingActivityRefs: (activityId?: string) => void;
   onReassignAllOrphans: () => void;
@@ -23,8 +25,13 @@ function makeActionBtn(label: string, title: string, onClick: () => void): HTMLB
   return btn;
 }
 
+function canCreateMissingEntity(map: StoryMap, id: string): boolean {
+  return isValidEntityId(id) && !isEntityIdInUse(map, id);
+}
+
 function createIssueRow(
   issue: ValidationIssue,
+  map: StoryMap | null,
   actions: ValidationBannerActions | null,
 ): HTMLLIElement {
   const li = document.createElement('li');
@@ -47,16 +54,20 @@ function createIssueRow(
     li.append(pathEl);
   }
 
-  if (actions && issue.severity === 'warning') {
+  if (actions && map && issue.severity === 'warning') {
     const rowActions = document.createElement('span');
     rowActions.className = 'validation-row-actions';
 
     if (issue.code === 'DANGLING_PERSONA_REF' && issue.referencedId) {
       const pid = issue.referencedId;
+      if (canCreateMissingEntity(map, pid)) {
+        rowActions.append(
+          makeActionBtn(`Create ${pid}`, `Create missing persona "${pid}"`, () =>
+            actions.onCreateMissingPersona(pid),
+          ),
+        );
+      }
       rowActions.append(
-        makeActionBtn(`Create ${pid}`, `Create missing persona "${pid}"`, () =>
-          actions.onCreateMissingPersona(pid),
-        ),
         makeActionBtn('Remove ref', `Remove unresolved "${pid}" references from stories`, () =>
           actions.onRemoveDanglingPersonaRefs(pid),
         ),
@@ -64,15 +75,19 @@ function createIssueRow(
     } else if (issue.code === 'DUPLICATE_PERSONA_REF') {
       rowActions.append(
         makeActionBtn('Deduplicate', 'Remove duplicate persona IDs on stories', () =>
-          actions.onRemoveDanglingPersonaRefs(),
+          actions.onDeduplicatePersonaRefs(),
         ),
       );
     } else if (issue.code === 'DANGLING_ACTIVITY_REF' && issue.referencedId) {
       const aid = issue.referencedId;
+      if (canCreateMissingEntity(map, aid)) {
+        rowActions.append(
+          makeActionBtn(`Create ${aid}`, `Create missing activity "${aid}"`, () =>
+            actions.onCreateMissingActivity(aid),
+          ),
+        );
+      }
       rowActions.append(
-        makeActionBtn(`Create ${aid}`, `Create missing activity "${aid}"`, () =>
-          actions.onCreateMissingActivity(aid),
-        ),
         makeActionBtn('Ungroup', `Clear missing "${aid}" reference from steps`, () =>
           actions.onClearDanglingActivityRefs(aid),
         ),
@@ -130,12 +145,22 @@ function createQuickFixBar(
     );
   }
 
-  if (codes.has('DANGLING_PERSONA_REF') || codes.has('DUPLICATE_PERSONA_REF')) {
+  if (codes.has('DANGLING_PERSONA_REF')) {
     bar.append(
       makeActionBtn(
-        'Clean Unresolved Personas',
-        'Remove all missing or duplicate persona references from stories',
+        'Remove Unresolved Personas',
+        'Remove all missing persona references from stories',
         () => actions.onRemoveDanglingPersonaRefs(),
+      ),
+    );
+  }
+
+  if (codes.has('DUPLICATE_PERSONA_REF')) {
+    bar.append(
+      makeActionBtn(
+        'Deduplicate Personas',
+        'Remove duplicate persona IDs on stories without touching unresolved refs',
+        actions.onDeduplicatePersonaRefs,
       ),
     );
   }
@@ -172,6 +197,7 @@ function createBannerCard(
   heading: string,
   validation: ValidationResult,
   onClose: () => void,
+  map: StoryMap | null,
   recoveryActions: ValidationBannerActions | null,
   quickFixBar: HTMLElement | null,
 ): HTMLElement {
@@ -205,7 +231,7 @@ function createBannerCard(
   const list = document.createElement('ul');
   list.className = 'validation-issue-list';
   for (const issue of validation.issues) {
-    list.append(createIssueRow(issue, recoveryActions));
+    list.append(createIssueRow(issue, map, recoveryActions));
   }
 
   section.append(header, list);
@@ -230,9 +256,10 @@ export function renderValidationBanners(
     container.append(
       createBannerCard(
         'error',
-        'Could not load JSON file (keeping current map)',
+        state.loadErrorTitle ?? 'Could not load JSON file (keeping current map)',
         state.loadError,
         actions.onDismissLoadError,
+        null,
         null,
         null,
       ),
@@ -248,6 +275,7 @@ export function renderValidationBanners(
         `Loaded with ${count} validation ${count === 1 ? 'issue' : 'issues'}`,
         state.validation,
         actions.onCloseWarnings,
+        state.map,
         actions,
         quickFixBar,
       ),

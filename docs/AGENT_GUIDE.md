@@ -16,7 +16,7 @@ A story map is a flat, human-readable JSON file validated against [`schemas/stor
     "title": "Project Name",
     "description": "Optional project goals and context",
     "storyIdPrefix": "APP",
-    "nextStoryNumber": 4,
+    "nextStoryNumber": 2,
     "updatedAt": "2026-12-29T18:00:00Z"
   },
   "personas": [
