@@ -363,7 +363,7 @@ StoryMapping/
 
 **Exit criteria:** [x] End-to-end workflow verified: create map in browser -> save `storymap.json` -> edit externally (simulating an agent adding/moving stories) -> reload in browser -> verify clean rendering, intact IDs, and minimal git diff on re-save.
 
-### Phase 5: Story Detail & Card Visual Enhancements (Complete)
+### Phase 5: Story Detail & Card Visual Enhancements (Review Follow-ups Pending)
 **Goal:** Enrich story definitions and improve at-a-glance readability on the board for both human authoring and AI agent implementation.
 
 #### Separate Story Descriptions & Acceptance Criteria
@@ -410,7 +410,13 @@ StoryMapping/
 - [x] **Unit Tests** (`tests/operations.test.ts`, `tests/dragDrop.test.ts`):
   - Cover contiguous repositioning when assigning a non-adjacent step to an existing activity, keeping position when assigning to an empty activity, ungrouping, no-op detection, and single-step undo of assignment + move.
 
-**Exit criteria:** [x] Stories support independent descriptions and structured acceptance criteria in the JSON schema, browser editor, search, and card indicators (backwards-compatible with existing `storymap.json` files); story cards clearly show each assigned persona via its corresponding colored dot with accessible tooltips; each story card renders a release-colored top bar aligned with its Release Slice's color in both light and dark themes; and backbone steps can be grouped/ungrouped via drag-and-drop onto Activity headers/pills (or quick-added directly into an Activity) while keeping activities automatically contiguous in a single undoable action.
+#### Review Follow-ups
+- [ ] **Preserve focus & uncommitted text in `newCriterionInput`** (`src/ui/editorDrawer.ts`, `src/main.ts`): Retain focus on `"Add acceptance criterion…"` after adding a criterion so multiple criteria can be entered rapidly with `Enter`, and include any non-empty draft text in `newCriterionInput` when `flushPendingEdits()` runs (on `Close`, `Ctrl/Cmd+S`, or switching cards) so typed text isn't silently lost.
+- [ ] **Skip no-op commits in Release color picker** (`src/ui/editorDrawer.ts`): Guard `createColorPicker`'s `onChange` callback in `renderReleaseEditor()` so clicking the already-selected color swatch (with no title/description changes) does not push a no-op undo entry or mark the map `dirty`.
+- [ ] **Keep Persona Legend & Unassigned Activities bars sticky horizontally** (`src/styles/main.css`): Add `position: sticky; left: 0;` to `.persona-legend-bar` and `.unassigned-activities-bar` so they remain visible when panning horizontally across wide story maps.
+- [ ] **Handle split-activity spans cleanly** (`src/model/operations.ts`, `src/ui/board.ts`): When an activity is split into non-contiguous spans, allow `assignStepToActivity()` to reunite a split step with its activity span (instead of returning early as a no-op), and render the inline `+` quick-add form on only a single run of that activity (e.g., the last run).
+
+**Exit criteria:** [x] Stories support independent descriptions and structured acceptance criteria in the JSON schema, browser editor, search, and card indicators (backwards-compatible with existing `storymap.json` files); story cards clearly show each assigned persona via its corresponding colored dot with accessible tooltips; each story card renders a release-colored top bar aligned with its Release Slice's color in both light and dark themes; and backbone steps can be grouped/ungrouped via drag-and-drop onto Activity headers/pills (or quick-added directly into an Activity) while keeping activities automatically contiguous in a single undoable action. (Pending review follow-ups above.)
 
 ---
 
