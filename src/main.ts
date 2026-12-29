@@ -2,7 +2,31 @@ import './styles/main.css';
 import sampleStoryMapRaw from '../examples/sample-storymap.json?raw';
 import { importStoryMap } from './model/serialize';
 import { buildValidationResult } from './model/validate';
-import { Store, type AppState } from './state/store';
+import {
+  addActivity,
+  addPersona,
+  addRelease,
+  addStep,
+  addStory,
+  assignPersonaToStory,
+  deleteActivity,
+  deletePersona,
+  deleteRelease,
+  deleteStep,
+  deleteStory,
+  moveRelease,
+  moveStep,
+  moveStory,
+  reorderActivities,
+  reorderPersonas,
+  updateActivity,
+  updateMeta,
+  updatePersona,
+  updateRelease,
+  updateStep,
+  updateStory,
+} from './model/operations';
+import { Store, UNASSIGNED_PERSONA_FILTER, type AppState } from './state/store';
 import {
   attachWindowFileDrop,
   downloadStoryMapJson,
@@ -11,7 +35,10 @@ import {
 import { createToolbar } from './ui/toolbar';
 import { renderValidationBanners } from './ui/validationBanner';
 import { copyTextToClipboard } from './ui/card';
-import { renderBoardWorkspace } from './ui/board';
+import { createDragDropManager } from './ui/dragDrop';
+import { renderBoardScroller } from './ui/board';
+import { renderEditorDrawer } from './ui/editorDrawer';
+import { renderPersonaDrawer } from './ui/personaDrawer';
 
 function loadInitialSample() {
   const imported = importStoryMap(sampleStoryMapRaw);
@@ -46,6 +73,18 @@ function bootstrap(): void {
   const mainSlot = document.createElement('main');
   mainSlot.className = 'main-slot';
 
+  const workspace = document.createElement('div');
+  workspace.className = 'board-workspace';
+
+  const boardSlot = document.createElement('div');
+  boardSlot.className = 'board-slot';
+
+  const drawerSlot = document.createElement('div');
+  drawerSlot.className = 'drawer-slot';
+
+  workspace.append(boardSlot, drawerSlot);
+  mainSlot.append(workspace);
+
   const dropOverlay = document.createElement('div');
   dropOverlay.className = 'drop-overlay';
   dropOverlay.hidden = true;
@@ -59,6 +98,11 @@ function bootstrap(): void {
   toastEl.setAttribute('role', 'status');
   toastEl.setAttribute('aria-live', 'polite');
   toastEl.hidden = true;
+
+  function confirmDiscardIfDirty(actionDescription: string): boolean {
+    if (!store.getState().dirty) return true;
+    return window.confirm(`You have unsaved changes. ${actionDescription} anyway?`);
+  }
 
   function loadJsonContent(name: string, content: string): void {
     const result = importStoryMap(content);
@@ -102,6 +146,7 @@ function bootstrap(): void {
   }
 
   function handleLoadSample(): void {
+    if (!confirmDiscardIfDirty('Load the sample map')) return;
     loadJsonContent('sample-storymap.json', sampleStoryMapRaw);
   }
 
@@ -120,8 +165,48 @@ function bootstrap(): void {
     store.showToast(ok ? `Copied ${storyId}` : `Could not copy ${storyId}`);
   }
 
+  function handleUndo(): void {
+    if (store.undo()) {
+      store.showToast('Undid last change');
+    }
+  }
+
+  function handleRedo(): void {
+    if (store.redo()) {
+      store.showToast('Redid change');
+    }
+  }
+
+  const dragDrop = createDragDropManager({
+    onMoveStory: (storyId, stepId, releaseId, indexInCell) => {
+      const nextMap = moveStory(store.getState().map, storyId, {
+        stepId,
+        releaseId,
+        indexInCell,
+      });
+      store.commitMap(nextMap);
+    },
+    onMoveStep: (stepId, toIndex) => {
+      const nextMap = moveStep(store.getState().map, stepId, toIndex);
+      store.commitMap(nextMap);
+    },
+    onMoveRelease: (releaseId, toIndex) => {
+      const nextMap = moveRelease(store.getState().map, releaseId, toIndex);
+      store.commitMap(nextMap);
+    },
+  });
+
   const toolbar = createToolbar({
+    onEditMeta: () => {
+      const current = store.getState().selectedEntity;
+      if (current?.kind === 'meta') {
+        store.selectEntity(null);
+      } else {
+        store.selectEntity({ kind: 'meta' });
+      }
+    },
     onNewMap: () => {
+      if (!confirmDiscardIfDirty('Start a new story map')) return;
       store.newMap();
       store.showToast('Created new story map');
     },
@@ -130,6 +215,11 @@ function bootstrap(): void {
     },
     onLoadSample: handleLoadSample,
     onDownloadFile: handleDownloadFile,
+    onTogglePersonaDrawer: () => {
+      store.setPersonaDrawerOpen(!store.getState().personaDrawerOpen);
+    },
+    onUndo: handleUndo,
+    onRedo: handleRedo,
     onSearchChange: (query) => store.setSearchQuery(query),
     onPersonaFilterChange: (personaId) => store.setPersonaFilter(personaId),
     onToggleValidationBanner: () => store.toggleValidationBanner(),
@@ -149,8 +239,19 @@ function bootstrap(): void {
       prev.selectedEntity !== next.selectedEntity ||
       prev.personaFilterId !== next.personaFilterId ||
       prev.searchQuery !== next.searchQuery ||
-      prev.collapsedReleaseIds !== next.collapsedReleaseIds
+      prev.collapsedReleaseIds !== next.collapsedReleaseIds ||
+      prev.quickAdd !== next.quickAdd
     );
+  }
+
+  function drawerNeedsRender(prev: AppState | null, next: AppState): boolean {
+    if (!prev) return true;
+    if (prev.personaDrawerOpen !== next.personaDrawerOpen) return true;
+    if (prev.selectedEntity !== next.selectedEntity) return true;
+    if ((next.personaDrawerOpen || next.selectedEntity !== null) && prev.map !== next.map) {
+      return true;
+    }
+    return false;
   }
 
   function bannerNeedsRender(prev: AppState | null, next: AppState): boolean {
@@ -187,38 +288,171 @@ function bootstrap(): void {
     }
 
     // Only rebuild the board DOM when board-relevant state changes so toasts,
-    // banners, and theme toggles never wipe out .copied feedback or focus.
+    // banners, drawers, and theme toggles never wipe out .copied feedback or focus.
     if (boardNeedsRender(previous, state)) {
-      const prevScroller = mainSlot.querySelector<HTMLElement>('.board-scroller');
+      const prevScroller = boardSlot.querySelector<HTMLElement>('.board-scroller');
       const prevScrollLeft = prevScroller?.scrollLeft ?? 0;
       const prevScrollTop = prevScroller?.scrollTop ?? 0;
 
-      const workspace = renderBoardWorkspace(state, {
-        onSelectEntity: (kind, id) => {
-          const current = store.getState().selectedEntity;
-          if (current && current.kind === kind && current.id === id) {
-            store.selectEntity(null);
-          } else {
-            store.selectEntity({ kind, id });
-          }
+      const scroller = renderBoardScroller(
+        state,
+        {
+          onSelectEntity: (kind, id) => {
+            const current = store.getState().selectedEntity;
+            if (current && current.kind !== 'meta' && current.kind === kind && current.id === id) {
+              store.selectEntity(null);
+            } else {
+              store.selectEntity({ kind, id });
+            }
+          },
+          onCopyStoryId: (storyId) => {
+            void handleCopyStoryId(storyId);
+          },
+          onToggleReleaseCollapsed: (releaseId) => store.toggleReleaseCollapsed(releaseId),
+          onSetQuickAdd: (target) => store.setQuickAdd(target),
+          onQuickAddStory: (stepId, releaseId, title) => {
+            const current = store.getState();
+            const activePersonaId =
+              current.personaFilterId && current.personaFilterId !== UNASSIGNED_PERSONA_FILTER
+                ? current.personaFilterId
+                : undefined;
+            const { map: nextMap, story } = addStory(current.map, {
+              stepId,
+              releaseId,
+              title,
+              personaIds: activePersonaId ? [activePersonaId] : undefined,
+            });
+            store.commitMap(nextMap);
+            store.showToast(`Added ${story.id}`);
+          },
+          onQuickAddStep: (title) => {
+            const { map: nextMap, step } = addStep(store.getState().map, { title });
+            store.commitMap(nextMap);
+            store.setQuickAdd(null);
+            store.showToast(`Added step ${step.id}`);
+          },
+          onQuickAddRelease: (title) => {
+            const { map: nextMap, release } = addRelease(store.getState().map, { title });
+            store.commitMap(nextMap);
+            store.setQuickAdd(null);
+            store.showToast(`Added release ${release.id}`);
+          },
+          onQuickAddActivity: (title) => {
+            const { map: nextMap, activity } = addActivity(store.getState().map, { title });
+            store.commitMap(nextMap);
+            store.setQuickAdd(null);
+            store.showToast(`Added activity ${activity.id}`);
+          },
+          onOpenFile: () => {
+            void handleOpenFile();
+          },
+          onLoadSample: handleLoadSample,
         },
-        onCloseInspector: () => store.selectEntity(null),
-        onCopyStoryId: (storyId) => {
-          void handleCopyStoryId(storyId);
-        },
-        onToggleReleaseCollapsed: (releaseId) => store.toggleReleaseCollapsed(releaseId),
-        onOpenFile: () => {
-          void handleOpenFile();
-        },
-        onLoadSample: handleLoadSample,
-      });
+        dragDrop,
+      );
 
-      mainSlot.replaceChildren(workspace);
+      boardSlot.replaceChildren(scroller);
+      scroller.scrollLeft = prevScrollLeft;
+      scroller.scrollTop = prevScrollTop;
+    }
 
-      const nextScroller = mainSlot.querySelector<HTMLElement>('.board-scroller');
-      if (nextScroller) {
-        nextScroller.scrollLeft = prevScrollLeft;
-        nextScroller.scrollTop = prevScrollTop;
+    // Side drawer (Persona Manager or Entity/Meta Editor)
+    if (drawerNeedsRender(previous, state)) {
+      if (state.personaDrawerOpen) {
+        const personaDrawer = renderPersonaDrawer(state.map, {
+          onClose: () => store.setPersonaDrawerOpen(false),
+          onAddPersona: (input) => {
+            const { map: nextMap, persona } = addPersona(store.getState().map, input);
+            store.commitMap(nextMap);
+            store.showToast(`Added persona ${persona.name} (${persona.id})`);
+          },
+          onUpdatePersona: (personaId, patch) => {
+            store.commitMap(updatePersona(store.getState().map, personaId, patch));
+            store.showToast(`Updated persona ${personaId}`);
+          },
+          onReorderPersonas: (fromIndex, toIndex) => {
+            store.commitMap(reorderPersonas(store.getState().map, fromIndex, toIndex));
+          },
+          onDeletePersona: (personaId) => {
+            store.commitMap(deletePersona(store.getState().map, personaId));
+            store.showToast(`Deleted persona ${personaId}`);
+          },
+        });
+        drawerSlot.replaceChildren(personaDrawer);
+      } else if (state.selectedEntity) {
+        const editorDrawer = renderEditorDrawer(state.map, state.selectedEntity, {
+          onClose: () => store.selectEntity(null),
+          onCopyStoryId: (storyId) => {
+            void handleCopyStoryId(storyId);
+          },
+          onOpenPersonaManager: () => store.setPersonaDrawerOpen(true),
+          onUpdateMeta: (patch) => {
+            store.commitMap(updateMeta(store.getState().map, patch));
+            store.showToast('Updated map settings');
+          },
+          onUpdateStory: (storyId, patch) => {
+            const nextMap = updateStory(store.getState().map, storyId, patch);
+            store.commitMap(nextMap);
+            if (patch.id && patch.id.trim() && patch.id.trim() !== storyId) {
+              store.selectEntity({ kind: 'story', id: patch.id.trim() });
+              store.showToast(`Renamed story to ${patch.id.trim()}`);
+            }
+          },
+          onMoveStory: (storyId, stepId, releaseId, indexInCell) => {
+            store.commitMap(
+              moveStory(store.getState().map, storyId, { stepId, releaseId, indexInCell }),
+            );
+          },
+          onDeleteStory: (storyId) => {
+            store.commitMap(deleteStory(store.getState().map, storyId));
+            store.showToast(`Deleted ${storyId}`);
+          },
+          onQuickCreatePersonaForStory: (storyId, name) => {
+            const added = addPersona(store.getState().map, { name });
+            const assigned = assignPersonaToStory(added.map, storyId, added.persona.id);
+            store.commitMap(assigned);
+            store.showToast(`Created & assigned ${added.persona.name}`);
+          },
+          onUpdateStep: (stepId, patch) => {
+            store.commitMap(updateStep(store.getState().map, stepId, patch));
+          },
+          onMoveStep: (stepId, toIndex) => {
+            store.commitMap(moveStep(store.getState().map, stepId, toIndex));
+          },
+          onDeleteStep: (stepId, reassignToStepId) => {
+            store.commitMap(deleteStep(store.getState().map, stepId, { reassignToStepId }));
+            store.showToast(`Deleted step ${stepId}`);
+          },
+          onUpdateRelease: (releaseId, patch) => {
+            store.commitMap(updateRelease(store.getState().map, releaseId, patch));
+          },
+          onMoveRelease: (releaseId, toIndex) => {
+            store.commitMap(moveRelease(store.getState().map, releaseId, toIndex));
+          },
+          onDeleteRelease: (releaseId, reassignToReleaseId) => {
+            store.commitMap(
+              deleteRelease(store.getState().map, releaseId, { reassignToReleaseId }),
+            );
+            store.showToast(`Deleted release ${releaseId}`);
+          },
+          onUpdateActivity: (activityId, patch) => {
+            store.commitMap(updateActivity(store.getState().map, activityId, patch));
+          },
+          onReorderActivities: (fromIndex, toIndex) => {
+            store.commitMap(reorderActivities(store.getState().map, fromIndex, toIndex));
+          },
+          onDeleteActivity: (activityId) => {
+            store.commitMap(deleteActivity(store.getState().map, activityId));
+            store.showToast(`Deleted activity ${activityId}`);
+          },
+        });
+        if (editorDrawer) {
+          drawerSlot.replaceChildren(editorDrawer);
+        } else {
+          drawerSlot.replaceChildren();
+        }
+      } else {
+        drawerSlot.replaceChildren();
       }
     }
 
@@ -238,10 +472,15 @@ function bootstrap(): void {
   store.subscribe(render);
   render(store.getState());
 
-  // Flush any pending debounced draft saves before the page unloads
-  const handleFlushDraft = () => store.flushPendingDraft();
-  window.addEventListener('pagehide', handleFlushDraft);
-  window.addEventListener('beforeunload', handleFlushDraft);
+  // Flush any pending debounced draft saves & warn before unloading unsaved work
+  window.addEventListener('pagehide', () => store.flushPendingDraft());
+  window.addEventListener('beforeunload', (event) => {
+    store.flushPendingDraft();
+    if (store.getState().dirty) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  });
 
   // Window drag-and-drop JSON import
   attachWindowFileDrop({
@@ -280,6 +519,22 @@ function bootstrap(): void {
       return;
     }
 
+    if (!inEditable && isMod && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      if (event.shiftKey) {
+        handleRedo();
+      } else {
+        handleUndo();
+      }
+      return;
+    }
+
+    if (!inEditable && isMod && event.key.toLowerCase() === 'y') {
+      event.preventDefault();
+      handleRedo();
+      return;
+    }
+
     if ((isMod && event.key.toLowerCase() === 'k') || (!inEditable && event.key === '/')) {
       event.preventDefault();
       toolbar.focusSearch();
@@ -287,7 +542,12 @@ function bootstrap(): void {
     }
 
     if (event.key === 'Escape') {
-      if (store.getState().selectedEntity) {
+      const current = store.getState();
+      if (current.quickAdd) {
+        store.setQuickAdd(null);
+      } else if (current.personaDrawerOpen) {
+        store.setPersonaDrawerOpen(false);
+      } else if (current.selectedEntity) {
         store.selectEntity(null);
       }
     }

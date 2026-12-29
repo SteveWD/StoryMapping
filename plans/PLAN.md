@@ -328,15 +328,15 @@ StoryMapping/
 
 **Exit criteria:** [x] Can load `examples/sample-storymap.json`, inspect the full map and persona tags, filter/search stories by ID, persona, or text, and download an identical canonical JSON file.
 
-### Phase 3: Full Authoring, Editing & Drag-and-Drop
+### Phase 3: Full Authoring, Editing & Drag-and-Drop (Complete)
 **Goal:** Make the app a fast, complete single-user story mapping tool.
-- [ ] Implement inline quick-add for stories, steps, releases, and activities.
-- [ ] Build `src/ui/personaDrawer.ts` to create, edit, color-tag, and safely delete persona definitions.
-- [ ] Build `src/ui/editorDrawer.ts` for editing all entity properties, assigning personas to stories, map metadata (title, description, `storyIdPrefix`), and safe deletions (with story reassignment option when removing a step or release).
-- [ ] Implement `src/ui/dragDrop.ts` for moving stories across `(Step, Release)` cells and reordering stories, steps, and releases, plus keyboard-accessible move controls.
-- [ ] Wire undo/redo (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`) and `beforeunload` warning when there are unsaved changes.
+- [x] Implement inline quick-add for stories, steps, releases, and activities.
+- [x] Build `src/ui/personaDrawer.ts` to create, edit, color-tag, and safely delete persona definitions.
+- [x] Build `src/ui/editorDrawer.ts` for editing all entity properties, assigning personas to stories, map metadata (title, description, `storyIdPrefix`), and safe deletions (with story reassignment option when removing a step or release).
+- [x] Implement `src/ui/dragDrop.ts` for moving stories across `(Step, Release)` cells and reordering stories, steps, and releases, plus keyboard-accessible move controls.
+- [x] Wire undo/redo (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`) and `beforeunload` warning when there are unsaved changes.
 
-**Exit criteria:** [ ] Full map creation from scratch (including defining personas and attaching them to stories), reorganization via drag-and-drop, undo/redo, and round-trip JSON save/load work smoothly.
+**Exit criteria:** [x] Full map creation from scratch (including defining personas and attaching them to stories), reorganization via drag-and-drop, undo/redo, and round-trip JSON save/load work smoothly.
 
 ### Phase 4: Agent Workflow Polish & Static Packaging
 **Goal:** Make collaborating with an AI agent on other projects' `storymap.json` files seamless.

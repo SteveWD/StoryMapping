@@ -1,13 +1,24 @@
-import type { Activity, EntityKind, Persona, Step, Story, StoryMap } from '../model/types';
+import type { Activity, EntityKind, Step, Story, StoryMap } from '../model/types';
 import { getOrphanStories, getStoriesInCell } from '../model/operations';
-import { hasActiveFilters, storyMatchesFilters, type AppState } from '../state/store';
-import { createPersonaChip, renderStoryCard } from './card';
+import {
+  hasActiveFilters,
+  storyMatchesFilters,
+  UNASSIGNED_PERSONA_FILTER,
+  type AppState,
+  type QuickAddTarget,
+} from '../state/store';
+import { renderStoryCard } from './card';
+import type { DragDropManager } from './dragDrop';
 
 export interface BoardActions {
   onSelectEntity: (kind: EntityKind, id: string) => void;
-  onCloseInspector: () => void;
   onCopyStoryId: (storyId: string) => void;
   onToggleReleaseCollapsed: (releaseId: string) => void;
+  onSetQuickAdd: (target: QuickAddTarget | null) => void;
+  onQuickAddStory: (stepId: string, releaseId: string, title: string) => void;
+  onQuickAddStep: (title: string) => void;
+  onQuickAddRelease: (title: string) => void;
+  onQuickAddActivity: (title: string) => void;
   onOpenFile: () => void;
   onLoadSample: () => void;
 }
@@ -52,198 +63,87 @@ function formatOrphanReason(story: Story, map: StoryMap): string {
   return `Unresolved ${missing.join(' & ')}`;
 }
 
-function renderDetailInspector(
-  state: AppState,
-  personasById: ReadonlyMap<string, Persona>,
-  actions: BoardActions,
-): HTMLElement | null {
-  const selected = state.selectedEntity;
-  if (!selected) return null;
+function createInlineQuickAddForm(options: {
+  placeholder: string;
+  submitLabel?: string;
+  hintText?: string;
+  onSubmit: (value: string) => void;
+  onCancel: () => void;
+}): HTMLFormElement {
+  const form = document.createElement('form');
+  form.className = 'quick-add-form';
 
-  const { map } = state;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'quick-add-input';
+  input.placeholder = options.placeholder;
+  input.setAttribute('aria-label', options.placeholder);
 
-  const aside = document.createElement('aside');
-  aside.className = 'inspector-drawer';
-  aside.setAttribute('aria-label', 'Entity details');
-
-  const header = document.createElement('div');
-  header.className = 'inspector-header';
-
-  const kindLabel = document.createElement('span');
-  kindLabel.className = 'inspector-kind';
-  kindLabel.textContent = selected.kind;
-
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'btn btn-ghost btn-sm';
-  closeBtn.textContent = '× Close';
-  closeBtn.addEventListener('click', actions.onCloseInspector);
-
-  header.append(kindLabel, closeBtn);
-
-  const body = document.createElement('div');
-  body.className = 'inspector-body';
-
-  if (selected.kind === 'story') {
-    const story = map.stories.find((s) => s.id === selected.id);
-    if (!story) return null;
-
-    const idRow = document.createElement('div');
-    idRow.className = 'inspector-id-row';
-
-    const idBadge = document.createElement('button');
-    idBadge.type = 'button';
-    idBadge.className = 'story-id-badge story-id-badge-lg';
-    idBadge.textContent = story.id;
-    idBadge.title = `Click to copy ${story.id}`;
-    idBadge.addEventListener('click', () => actions.onCopyStoryId(story.id));
-
-    const copyHint = document.createElement('span');
-    copyHint.className = 'inspector-muted';
-    copyHint.textContent = 'Click ID to copy';
-
-    idRow.append(idBadge, copyHint);
-
-    const title = document.createElement('h2');
-    title.className = 'inspector-title';
-    title.textContent = story.title || '(Untitled story)';
-
-    const metaList = document.createElement('dl');
-    metaList.className = 'inspector-meta';
-
-    const step = map.steps.find((s) => s.id === story.stepId);
-    const release = map.releases.find((r) => r.id === story.releaseId);
-
-    const addField = (label: string, value: string, missing = false) => {
-      const dt = document.createElement('dt');
-      dt.textContent = label;
-      const dd = document.createElement('dd');
-      dd.textContent = value;
-      if (missing) dd.classList.add('inspector-missing');
-      metaList.append(dt, dd);
-    };
-
-    addField(
-      'Backbone Step',
-      step ? `${step.title} (${step.id})` : `Missing step (${story.stepId || 'none'})`,
-      !step,
-    );
-    addField(
-      'Release Slice',
-      release ? `${release.title} (${release.id})` : `Missing release (${story.releaseId || 'none'})`,
-      !release,
-    );
-
-    body.append(idRow, title, metaList);
-
-    const personaSection = document.createElement('div');
-    personaSection.className = 'inspector-section';
-    const personaHeading = document.createElement('h3');
-    personaHeading.textContent = 'Personas';
-    personaSection.append(personaHeading);
-
-    if (story.personaIds && story.personaIds.length > 0) {
-      const chips = document.createElement('div');
-      chips.className = 'story-card-personas';
-      for (const pid of story.personaIds) {
-        chips.append(createPersonaChip(pid, personasById));
-      }
-      personaSection.append(chips);
-    } else {
-      const none = document.createElement('p');
-      none.className = 'inspector-muted';
-      none.textContent = 'No personas assigned';
-      personaSection.append(none);
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onCancel();
     }
-    body.append(personaSection);
+  });
 
-    const descSection = document.createElement('div');
-    descSection.className = 'inspector-section';
-    const descHeading = document.createElement('h3');
-    descHeading.textContent = 'Description';
-    const descText = document.createElement('p');
-    descText.className = story.description ? 'inspector-description' : 'inspector-muted';
-    descText.textContent = story.description || 'No description provided.';
-    descSection.append(descHeading, descText);
-    body.append(descSection);
-  } else if (selected.kind === 'step') {
-    const step = map.steps.find((s) => s.id === selected.id);
-    if (!step) return null;
-    const activity = step.activityId
-      ? map.activities.find((a) => a.id === step.activityId)
-      : undefined;
+  const controls = document.createElement('div');
+  controls.className = 'quick-add-controls';
 
-    const idEl = document.createElement('code');
-    idEl.className = 'entity-id-badge';
-    idEl.textContent = step.id;
+  const addBtn = document.createElement('button');
+  addBtn.type = 'submit';
+  addBtn.className = 'btn btn-primary btn-sm';
+  addBtn.textContent = options.submitLabel ?? 'Add';
 
-    const title = document.createElement('h2');
-    title.className = 'inspector-title';
-    title.textContent = step.title;
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'btn btn-ghost btn-sm';
+  cancelBtn.textContent = '×';
+  cancelBtn.title = 'Cancel (Esc)';
+  cancelBtn.setAttribute('aria-label', 'Cancel quick add');
+  cancelBtn.addEventListener('click', options.onCancel);
 
-    const desc = document.createElement('p');
-    desc.className = step.description ? 'inspector-description' : 'inspector-muted';
-    desc.textContent = step.description || 'No description provided.';
+  controls.append(addBtn, cancelBtn);
 
-    const meta = document.createElement('p');
-    meta.className = 'inspector-muted';
-    meta.textContent = activity
-      ? `Activity: ${activity.title} (${activity.id})`
-      : step.activityId
-        ? `Unresolved activity: ${step.activityId}`
-        : 'Ungrouped backbone step';
-
-    body.append(idEl, title, meta, desc);
-  } else if (selected.kind === 'release') {
-    const release = map.releases.find((r) => r.id === selected.id);
-    if (!release) return null;
-
-    const idEl = document.createElement('code');
-    idEl.className = 'entity-id-badge';
-    idEl.textContent = release.id;
-
-    const title = document.createElement('h2');
-    title.className = 'inspector-title';
-    title.textContent = release.title;
-
-    const desc = document.createElement('p');
-    desc.className = release.description ? 'inspector-description' : 'inspector-muted';
-    desc.textContent = release.description || 'No description provided.';
-
-    body.append(idEl, title, desc);
-  } else if (selected.kind === 'activity') {
-    const activity = map.activities.find((a) => a.id === selected.id);
-    if (!activity) return null;
-
-    const idEl = document.createElement('code');
-    idEl.className = 'entity-id-badge';
-    idEl.textContent = activity.id;
-
-    const title = document.createElement('h2');
-    title.className = 'inspector-title';
-    title.textContent = activity.title;
-
-    const desc = document.createElement('p');
-    desc.className = activity.description ? 'inspector-description' : 'inspector-muted';
-    desc.textContent = activity.description || 'No description provided.';
-
-    body.append(idEl, title, desc);
-  } else {
-    return null;
+  if (options.hintText) {
+    const hint = document.createElement('span');
+    hint.className = 'quick-add-hint';
+    hint.textContent = options.hintText;
+    controls.append(hint);
   }
 
-  aside.append(header, body);
-  return aside;
+  form.append(input, controls);
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const value = input.value.trim();
+    if (!value) {
+      input.focus();
+      return;
+    }
+    options.onSubmit(value);
+  });
+
+  queueMicrotask(() => {
+    input.focus();
+  });
+
+  return form;
 }
 
-export function renderBoardWorkspace(state: AppState, actions: BoardActions): HTMLElement {
+export function renderBoardScroller(
+  state: AppState,
+  actions: BoardActions,
+  dragDrop: DragDropManager,
+): HTMLElement {
   const { map } = state;
   const personasById = new Map(map.personas.map((p) => [p.id, p]));
   const filtersActive = hasActiveFilters(state);
   const collapsedSet = new Set(state.collapsedReleaseIds);
-
-  const workspace = document.createElement('div');
-  workspace.className = 'board-workspace';
+  const activePersonaForQuickAdd =
+    state.personaFilterId && state.personaFilterId !== UNASSIGNED_PERSONA_FILTER
+      ? personasById.get(state.personaFilterId)
+      : undefined;
 
   const scroller = document.createElement('div');
   scroller.className = 'board-scroller';
@@ -262,20 +162,38 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
 
     const copy = document.createElement('p');
     copy.textContent =
-      'Open an existing storymap.json file (or drag & drop one onto this window), or load the sample map to explore the 2D board.';
+      'Add your first backbone step and release slice below, open an existing storymap.json file (or drag & drop one onto this window), or load the sample map.';
 
     const btns = document.createElement('div');
     btns.className = 'board-empty-actions';
 
+    if (map.steps.length === 0) {
+      const addStepBtn = document.createElement('button');
+      addStepBtn.type = 'button';
+      addStepBtn.className = 'btn btn-primary';
+      addStepBtn.textContent = '+ Add First Step';
+      addStepBtn.addEventListener('click', () => actions.onQuickAddStep('New Step'));
+      btns.append(addStepBtn);
+    }
+
+    if (map.releases.length === 0) {
+      const addRelBtn = document.createElement('button');
+      addRelBtn.type = 'button';
+      addRelBtn.className = 'btn btn-primary';
+      addRelBtn.textContent = '+ Add First Release';
+      addRelBtn.addEventListener('click', () => actions.onQuickAddRelease('MVP'));
+      btns.append(addRelBtn);
+    }
+
     const openBtn = document.createElement('button');
     openBtn.type = 'button';
-    openBtn.className = 'btn btn-primary';
+    openBtn.className = 'btn btn-secondary';
     openBtn.textContent = 'Open JSON File';
     openBtn.addEventListener('click', actions.onOpenFile);
 
     const sampleBtn = document.createElement('button');
     sampleBtn.type = 'button';
-    sampleBtn.className = 'btn btn-secondary';
+    sampleBtn.className = 'btn btn-ghost';
     sampleBtn.textContent = 'Load Sample Map';
     sampleBtn.addEventListener('click', actions.onLoadSample);
 
@@ -284,7 +202,9 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
     scroller.append(empty);
   } else {
     const showActivitiesRow =
-      map.activities.length > 0 || map.steps.some((step) => Boolean(step.activityId));
+      map.activities.length > 0 ||
+      map.steps.some((step) => Boolean(step.activityId)) ||
+      state.quickAdd?.kind === 'activity';
 
     const grid = document.createElement('div');
     grid.className = 'story-grid';
@@ -292,6 +212,9 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
       grid.classList.add('has-activities-row');
     }
     grid.style.setProperty('--step-count', String(map.steps.length));
+
+    const getStepIds = () => map.steps.map((s) => s.id);
+    const getReleaseIds = () => map.releases.map((r) => r.id);
 
     // Row 1: Activities (optional sticky row)
     if (showActivitiesRow) {
@@ -347,31 +270,70 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
 
         grid.append(cell);
       }
+
+      // Trailing add-activity cell
+      const addActivityCell = document.createElement('div');
+      addActivityCell.className = 'activity-header-cell activity-add-cell';
+      if (state.quickAdd?.kind === 'activity') {
+        addActivityCell.append(
+          createInlineQuickAddForm({
+            placeholder: 'Activity title…',
+            onSubmit: (title) => actions.onQuickAddActivity(title),
+            onCancel: () => actions.onSetQuickAdd(null),
+          }),
+        );
+      } else {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quick-add-inline-btn';
+        btn.textContent = '+ Activity';
+        btn.title = 'Add a new top-level activity group';
+        btn.addEventListener('click', () => actions.onSetQuickAdd({ kind: 'activity' }));
+        addActivityCell.append(btn);
+      }
+      grid.append(addActivityCell);
     }
 
     // Row 2: Backbone Steps (sticky row)
     const cornerSteps = document.createElement('div');
     cornerSteps.className = 'grid-corner grid-corner-steps';
 
+    const cornerTop = document.createElement('div');
+    cornerTop.className = 'corner-top-row';
+
     const cornerLabel = document.createElement('span');
     cornerLabel.textContent = 'Releases / Steps';
+    cornerTop.append(cornerLabel);
+
+    if (!showActivitiesRow) {
+      const firstActBtn = document.createElement('button');
+      firstActBtn.type = 'button';
+      firstActBtn.className = 'corner-add-activity-btn';
+      firstActBtn.textContent = '+ Activity';
+      firstActBtn.title = 'Add top-level activity grouping';
+      firstActBtn.addEventListener('click', () => actions.onSetQuickAdd({ kind: 'activity' }));
+      cornerTop.append(firstActBtn);
+    }
 
     const cornerStats = document.createElement('span');
     cornerStats.className = 'corner-stats';
     cornerStats.textContent = `${map.steps.length} steps · ${map.stories.length} stories`;
 
-    cornerSteps.append(cornerLabel, cornerStats);
+    cornerSteps.append(cornerTop, cornerStats);
     grid.append(cornerSteps);
 
     for (const step of map.steps) {
       const stepCell = document.createElement('div');
       stepCell.className = 'step-header-cell';
+      stepCell.dataset.stepId = step.id;
       if (state.selectedEntity?.kind === 'step' && state.selectedEntity.id === step.id) {
         stepCell.classList.add('entity-selected');
       }
       stepCell.setAttribute('role', 'button');
       stepCell.tabIndex = 0;
-      stepCell.title = step.description ? `${step.title} — ${step.description}` : step.title;
+      stepCell.title = step.description
+        ? `${step.title} — ${step.description} (Drag to reorder)`
+        : `${step.title} (Drag to reorder)`;
       stepCell.addEventListener('click', () => actions.onSelectEntity('step', step.id));
       stepCell.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -379,6 +341,8 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
           actions.onSelectEntity('step', step.id);
         }
       });
+
+      dragDrop.attachStepDragAndDrop(stepCell, step.id, getStepIds);
 
       const topRow = document.createElement('div');
       topRow.className = 'step-header-top';
@@ -411,6 +375,28 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
       grid.append(stepCell);
     }
 
+    // Trailing + Add Step header cell
+    const addStepCell = document.createElement('div');
+    addStepCell.className = 'step-header-cell step-add-cell';
+    if (state.quickAdd?.kind === 'step') {
+      addStepCell.append(
+        createInlineQuickAddForm({
+          placeholder: 'New step title…',
+          onSubmit: (title) => actions.onQuickAddStep(title),
+          onCancel: () => actions.onSetQuickAdd(null),
+        }),
+      );
+    } else {
+      const addStepBtn = document.createElement('button');
+      addStepBtn.type = 'button';
+      addStepBtn.className = 'quick-add-inline-btn';
+      addStepBtn.textContent = '+ Add Step';
+      addStepBtn.title = 'Add a new backbone step column';
+      addStepBtn.addEventListener('click', () => actions.onSetQuickAdd({ kind: 'step' }));
+      addStepCell.append(addStepBtn);
+    }
+    grid.append(addStepCell);
+
     // Rows 3..N: Release Swimlanes
     for (const release of map.releases) {
       const isCollapsed = collapsedSet.has(release.id);
@@ -418,10 +404,14 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
 
       const releaseHeader = document.createElement('div');
       releaseHeader.className = 'release-header-cell';
+      releaseHeader.dataset.releaseId = release.id;
       if (isCollapsed) releaseHeader.classList.add('release-collapsed');
       if (state.selectedEntity?.kind === 'release' && state.selectedEntity.id === release.id) {
         releaseHeader.classList.add('entity-selected');
       }
+      releaseHeader.title = `${release.title} (Drag to reorder releases)`;
+
+      dragDrop.attachReleaseDragAndDrop(releaseHeader, release.id, getReleaseIds);
 
       const releaseTop = document.createElement('div');
       releaseTop.className = 'release-header-top';
@@ -470,7 +460,7 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
         collapsedBand.className = 'release-collapsed-band';
         collapsedBand.setAttribute('role', 'button');
         collapsedBand.tabIndex = 0;
-        collapsedBand.style.gridColumn = `span ${map.steps.length}`;
+        collapsedBand.style.gridColumn = `span ${map.steps.length + 1}`;
         collapsedBand.textContent = `${releaseStories.length} ${releaseStories.length === 1 ? 'story' : 'stories'} hidden — click ▸ to expand`;
         collapsedBand.addEventListener('click', () => actions.onToggleReleaseCollapsed(release.id));
         collapsedBand.addEventListener('keydown', (event) => {
@@ -487,7 +477,12 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
           cell.dataset.stepId = step.id;
           cell.dataset.releaseId = release.id;
 
+          dragDrop.attachCellDropTarget(cell, step.id, release.id);
+
           const stories = getStoriesInCell(map, step.id, release.id);
+          const cellStoryIds = stories.map((s) => s.id);
+          const getCellStoryIds = () => cellStoryIds;
+
           if (stories.length === 0) {
             cell.classList.add('board-cell-empty');
           } else {
@@ -507,14 +502,82 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
                 onSelect: (id) => actions.onSelectEntity('story', id),
                 onCopyId: actions.onCopyStoryId,
               });
+              dragDrop.attachStoryDrag(card, story.id);
+              dragDrop.attachStoryCardDropTarget(
+                card,
+                step.id,
+                release.id,
+                story.id,
+                getCellStoryIds,
+              );
               cell.append(card);
             }
           }
 
+          // Inline quick-add story at bottom of cell
+          const isQuickAddCell =
+            state.quickAdd?.kind === 'story' &&
+            state.quickAdd.stepId === step.id &&
+            state.quickAdd.releaseId === release.id;
+
+          if (isQuickAddCell) {
+            cell.append(
+              createInlineQuickAddForm({
+                placeholder: 'Story title… (Enter to add)',
+                hintText: activePersonaForQuickAdd
+                  ? `Tag: ${activePersonaForQuickAdd.name}`
+                  : undefined,
+                onSubmit: (title) => actions.onQuickAddStory(step.id, release.id, title),
+                onCancel: () => actions.onSetQuickAdd(null),
+              }),
+            );
+          } else {
+            const addStoryBtn = document.createElement('button');
+            addStoryBtn.type = 'button';
+            addStoryBtn.className = 'cell-quick-add-btn';
+            addStoryBtn.textContent = '+ Add story';
+            addStoryBtn.addEventListener('click', () =>
+              actions.onSetQuickAdd({ kind: 'story', stepId: step.id, releaseId: release.id }),
+            );
+            cell.append(addStoryBtn);
+          }
+
           grid.append(cell);
         }
+
+        // Trailing spacer cell matching the + Add Step column
+        const trailingCell = document.createElement('div');
+        trailingCell.className = 'board-trailing-cell';
+        grid.append(trailingCell);
       }
     }
+
+    // Bottom row: + Add Release Slice
+    const addReleaseHeader = document.createElement('div');
+    addReleaseHeader.className = 'release-header-cell release-add-cell';
+    if (state.quickAdd?.kind === 'release') {
+      addReleaseHeader.append(
+        createInlineQuickAddForm({
+          placeholder: 'New release title…',
+          onSubmit: (title) => actions.onQuickAddRelease(title),
+          onCancel: () => actions.onSetQuickAdd(null),
+        }),
+      );
+    } else {
+      const addReleaseBtn = document.createElement('button');
+      addReleaseBtn.type = 'button';
+      addReleaseBtn.className = 'quick-add-inline-btn';
+      addReleaseBtn.textContent = '+ Add Release Slice';
+      addReleaseBtn.title = 'Add a new horizontal release swimlane';
+      addReleaseBtn.addEventListener('click', () => actions.onSetQuickAdd({ kind: 'release' }));
+      addReleaseHeader.append(addReleaseBtn);
+    }
+    grid.append(addReleaseHeader);
+
+    const addReleaseFiller = document.createElement('div');
+    addReleaseFiller.className = 'release-add-filler';
+    addReleaseFiller.style.gridColumn = `span ${map.steps.length + 1}`;
+    grid.append(addReleaseFiller);
 
     scroller.append(grid);
   }
@@ -533,7 +596,7 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
 
     const orphanHint = document.createElement('p');
     orphanHint.textContent =
-      'These stories reference a missing stepId or releaseId and are preserved safely until reassigned.';
+      'These stories reference a missing stepId or releaseId. Drag a card onto a board cell or click it to reassign.';
 
     orphanHeader.append(orphanTitle, orphanHint);
 
@@ -556,6 +619,7 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
         onSelect: (id) => actions.onSelectEntity('story', id),
         onCopyId: actions.onCopyStoryId,
       });
+      dragDrop.attachStoryDrag(card, story.id);
       orphanList.append(card);
     }
 
@@ -563,12 +627,5 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
     scroller.append(orphanSection);
   }
 
-  workspace.append(scroller);
-
-  const inspector = renderDetailInspector(state, personasById, actions);
-  if (inspector) {
-    workspace.append(inspector);
-  }
-
-  return workspace;
+  return scroller;
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultStoryMap } from '../src/model/defaults';
-import { addPersona, addStory, deleteStory } from '../src/model/operations';
+import { addPersona, addStory, deleteStep, deleteStory } from '../src/model/operations';
 import { slugifyFilename } from '../src/io/fileService';
 import {
   DRAFT_STORAGE_KEY,
@@ -215,6 +215,38 @@ describe('store & filtering', () => {
 
     store.undo();
     expect(store.getState().selectedEntity).toBeNull();
+
+    store.destroy();
+  });
+
+  it('coordinates personaDrawerOpen, meta selection, and quickAdd cleanup', () => {
+    const store = new Store({
+      initialMap: createDefaultStoryMap({ title: 'Drawer State' }),
+      restoreDraft: false,
+      persistDraft: false,
+    });
+
+    // Opening meta selection closes persona drawer, and vice versa
+    store.setPersonaDrawerOpen(true);
+    expect(store.getState().personaDrawerOpen).toBe(true);
+    store.selectEntity({ kind: 'meta' });
+    expect(store.getState().personaDrawerOpen).toBe(false);
+    expect(store.getState().selectedEntity).toEqual({ kind: 'meta' });
+
+    store.setPersonaDrawerOpen(true);
+    expect(store.getState().personaDrawerOpen).toBe(true);
+    expect(store.getState().selectedEntity).toBeNull();
+
+    // Quick-add story target is cleared if its step is deleted
+    store.setQuickAdd({ kind: 'story', stepId: 'STEP-01', releaseId: 'REL-01' });
+    expect(store.getState().quickAdd).toEqual({
+      kind: 'story',
+      stepId: 'STEP-01',
+      releaseId: 'REL-01',
+    });
+
+    store.commitMap(deleteStep(store.getState().map, 'STEP-01'));
+    expect(store.getState().quickAdd).toBeNull();
 
     store.destroy();
   });

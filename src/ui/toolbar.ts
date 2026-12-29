@@ -7,10 +7,14 @@ import {
 } from '../state/store';
 
 export interface ToolbarActions {
+  onEditMeta: () => void;
   onNewMap: () => void;
   onOpenFile: () => void;
   onLoadSample: () => void;
   onDownloadFile: () => void;
+  onTogglePersonaDrawer: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
   onSearchChange: (query: string) => void;
   onPersonaFilterChange: (personaId: string | null) => void;
   onToggleValidationBanner: () => void;
@@ -45,24 +49,30 @@ const SUN_ICON_PATH =
   'M12 3v2m0 14v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M3 12h2m14 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8z';
 const MOON_ICON_PATH = 'M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z';
 const SEARCH_ICON_PATH = 'M21 21l-4.35-4.35M11 19a8 8 0 1 0 0-16a8 8 0 0 0 0 16z';
+const UNDO_ICON_PATH = 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11';
+const REDO_ICON_PATH = 'M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13';
 
 export function createToolbar(actions: ToolbarActions): ToolbarController {
   const header = document.createElement('header');
   header.className = 'toolbar';
 
-  // Left: Title & identity
+  // Left: Editable Title & identity
   const leftGroup = document.createElement('div');
   leftGroup.className = 'toolbar-group toolbar-brand';
 
-  const titleWrap = document.createElement('div');
-  titleWrap.className = 'toolbar-title-wrap';
+  const titleBtn = document.createElement('button');
+  titleBtn.type = 'button';
+  titleBtn.className = 'toolbar-title-btn';
+  titleBtn.title = 'Edit map title, description, and story ID prefix';
+  titleBtn.addEventListener('click', actions.onEditMeta);
 
   const titleEl = document.createElement('h1');
   titleEl.className = 'toolbar-title';
 
   const prefixBadge = document.createElement('span');
   prefixBadge.className = 'prefix-pill';
-  prefixBadge.title = 'Story ID prefix';
+
+  titleBtn.append(titleEl, prefixBadge);
 
   const dirtyDot = document.createElement('span');
   dirtyDot.className = 'dirty-dot';
@@ -72,10 +82,9 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
   const fileNameEl = document.createElement('span');
   fileNameEl.className = 'toolbar-filename';
 
-  titleWrap.append(titleEl, prefixBadge, dirtyDot, fileNameEl);
-  leftGroup.append(titleWrap);
+  leftGroup.append(titleBtn, dirtyDot, fileNameEl);
 
-  // Center: File buttons
+  // Center: File & History buttons
   const fileGroup = document.createElement('div');
   fileGroup.className = 'toolbar-group toolbar-actions';
 
@@ -107,11 +116,45 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
   downloadBtn.title = 'Export canonical JSON file (Ctrl/Cmd+S)';
   downloadBtn.addEventListener('click', actions.onDownloadFile);
 
-  fileGroup.append(newBtn, openBtn, sampleBtn, downloadBtn);
+  const historyDivider = document.createElement('span');
+  historyDivider.className = 'toolbar-divider';
+  historyDivider.setAttribute('aria-hidden', 'true');
 
-  // Right: Persona filter, Search, Validation pill, Theme toggle
+  const undoBtn = document.createElement('button');
+  undoBtn.type = 'button';
+  undoBtn.className = 'btn btn-icon';
+  undoBtn.title = 'Undo (Ctrl/Cmd+Z)';
+  undoBtn.setAttribute('aria-label', 'Undo');
+  undoBtn.append(createIconSvg(UNDO_ICON_PATH));
+  undoBtn.addEventListener('click', actions.onUndo);
+
+  const redoBtn = document.createElement('button');
+  redoBtn.type = 'button';
+  redoBtn.className = 'btn btn-icon';
+  redoBtn.title = 'Redo (Ctrl/Cmd+Shift+Z)';
+  redoBtn.setAttribute('aria-label', 'Redo');
+  redoBtn.append(createIconSvg(REDO_ICON_PATH));
+  redoBtn.addEventListener('click', actions.onRedo);
+
+  fileGroup.append(
+    newBtn,
+    openBtn,
+    sampleBtn,
+    downloadBtn,
+    historyDivider,
+    undoBtn,
+    redoBtn,
+  );
+
+  // Right: Personas manager, Persona filter, Search, Validation pill, Theme toggle
   const rightGroup = document.createElement('div');
   rightGroup.className = 'toolbar-group toolbar-controls';
+
+  const personasBtn = document.createElement('button');
+  personasBtn.type = 'button';
+  personasBtn.className = 'btn btn-secondary';
+  personasBtn.title = 'Manage persona definitions';
+  personasBtn.addEventListener('click', actions.onTogglePersonaDrawer);
 
   const personaSelectWrap = document.createElement('label');
   personaSelectWrap.className = 'persona-filter-wrap';
@@ -168,6 +211,7 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
   themeBtn.addEventListener('click', actions.onToggleTheme);
 
   rightGroup.append(
+    personasBtn,
     personaSelectWrap,
     searchWrap,
     matchCountPill,
@@ -182,7 +226,10 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
   function update(state: AppState): void {
     const { map } = state;
     titleEl.textContent = map.meta.title;
-    titleEl.title = map.meta.description || map.meta.title;
+    titleBtn.classList.toggle('active', state.selectedEntity?.kind === 'meta');
+    titleBtn.title = map.meta.description
+      ? `${map.meta.description} (Click to edit map settings)`
+      : 'Click to edit map title, description, and story ID prefix';
     prefixBadge.textContent = `${map.meta.storyIdPrefix}-###`;
     dirtyDot.hidden = !state.dirty;
 
@@ -193,6 +240,16 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
       fileNameEl.textContent = '';
       fileNameEl.hidden = true;
     }
+
+    // Undo / Redo states
+    undoBtn.disabled = state.past.length === 0;
+    redoBtn.disabled = state.future.length === 0;
+
+    // Personas manager button
+    personasBtn.textContent =
+      map.personas.length > 0 ? `Personas (${map.personas.length})` : 'Personas';
+    personasBtn.classList.toggle('btn-active', state.personaDrawerOpen);
+    personasBtn.setAttribute('aria-pressed', String(state.personaDrawerOpen));
 
     // Update persona filter options only when personas or counts change
     const personaSignature = [

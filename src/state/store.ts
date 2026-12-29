@@ -18,10 +18,20 @@ const DRAFT_SAVE_DEBOUNCE_MS = 300;
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
 
-export interface SelectedEntity {
-  kind: EntityKind;
-  id: string;
-}
+export type SelectedEntity =
+  | {
+      kind: EntityKind;
+      id: string;
+    }
+  | {
+      kind: 'meta';
+    };
+
+export type QuickAddTarget =
+  | { kind: 'story'; stepId: string; releaseId: string }
+  | { kind: 'step' }
+  | { kind: 'release' }
+  | { kind: 'activity' };
 
 export interface ToastMessage {
   id: number;
@@ -35,6 +45,8 @@ export interface AppState {
   dirty: boolean;
   fileName: string | null;
   selectedEntity: SelectedEntity | null;
+  personaDrawerOpen: boolean;
+  quickAdd: QuickAddTarget | null;
   personaFilterId: string | null;
   searchQuery: string;
   collapsedReleaseIds: string[];
@@ -163,6 +175,7 @@ function loadPersistedDraft(): {
 
 function isSelectedEntityPresent(map: StoryMap, selected: SelectedEntity | null): boolean {
   if (!selected) return false;
+  if (selected.kind === 'meta') return true;
   switch (selected.kind) {
     case 'persona':
       return map.personas.some((p) => p.id === selected.id);
@@ -175,6 +188,15 @@ function isSelectedEntityPresent(map: StoryMap, selected: SelectedEntity | null)
     case 'story':
       return map.stories.some((s) => s.id === selected.id);
   }
+}
+
+function isQuickAddStillValid(map: StoryMap, quickAdd: QuickAddTarget | null): boolean {
+  if (!quickAdd) return false;
+  if (quickAdd.kind !== 'story') return true;
+  return (
+    map.steps.some((s) => s.id === quickAdd.stepId) &&
+    map.releases.some((r) => r.id === quickAdd.releaseId)
+  );
 }
 
 export interface CreateStoreOptions {
@@ -219,6 +241,8 @@ export class Store {
       dirty: initialDirty,
       fileName: initialFileName,
       selectedEntity: null,
+      personaDrawerOpen: false,
+      quickAdd: null,
       personaFilterId: null,
       searchQuery: '',
       collapsedReleaseIds: [],
@@ -320,6 +344,9 @@ export class Store {
     const selectedEntity = isSelectedEntityPresent(nextMap, this.state.selectedEntity)
       ? this.state.selectedEntity
       : null;
+    const quickAdd = isQuickAddStillValid(nextMap, this.state.quickAdd)
+      ? this.state.quickAdd
+      : null;
 
     this.setState(
       {
@@ -328,6 +355,7 @@ export class Store {
         future: pushUndo ? [] : this.state.future,
         dirty: markDirty ? true : this.state.dirty,
         selectedEntity,
+        quickAdd,
         personaFilterId: personaFilterStillValid ? this.state.personaFilterId : null,
         validation,
         loadError: null,
@@ -349,6 +377,8 @@ export class Store {
         dirty: options.dirty ?? false,
         fileName: options.fileName ?? null,
         selectedEntity: null,
+        personaDrawerOpen: false,
+        quickAdd: null,
         personaFilterId: null,
         searchQuery: '',
         collapsedReleaseIds: [],
@@ -377,6 +407,13 @@ export class Store {
     const selectedEntity = isSelectedEntityPresent(previous, this.state.selectedEntity)
       ? this.state.selectedEntity
       : null;
+    const quickAdd = isQuickAddStillValid(previous, this.state.quickAdd)
+      ? this.state.quickAdd
+      : null;
+    const personaFilterStillValid =
+      this.state.personaFilterId === null ||
+      this.state.personaFilterId === UNASSIGNED_PERSONA_FILTER ||
+      previous.personas.some((p) => p.id === this.state.personaFilterId);
 
     this.setState(
       {
@@ -385,6 +422,8 @@ export class Store {
         future: nextFuture,
         dirty: true,
         selectedEntity,
+        quickAdd,
+        personaFilterId: personaFilterStillValid ? this.state.personaFilterId : null,
         validation: validateStoryMap(previous),
       },
       true,
@@ -400,6 +439,11 @@ export class Store {
     const selectedEntity = isSelectedEntityPresent(next, this.state.selectedEntity)
       ? this.state.selectedEntity
       : null;
+    const quickAdd = isQuickAddStillValid(next, this.state.quickAdd) ? this.state.quickAdd : null;
+    const personaFilterStillValid =
+      this.state.personaFilterId === null ||
+      this.state.personaFilterId === UNASSIGNED_PERSONA_FILTER ||
+      next.personas.some((p) => p.id === this.state.personaFilterId);
 
     this.setState(
       {
@@ -408,6 +452,8 @@ export class Store {
         future: nextFuture,
         dirty: true,
         selectedEntity,
+        quickAdd,
+        personaFilterId: personaFilterStillValid ? this.state.personaFilterId : null,
         validation: validateStoryMap(next),
       },
       true,
@@ -440,7 +486,22 @@ export class Store {
   }
 
   selectEntity(selectedEntity: SelectedEntity | null): void {
-    this.setState({ selectedEntity });
+    this.setState({
+      selectedEntity,
+      personaDrawerOpen: selectedEntity !== null ? false : this.state.personaDrawerOpen,
+    });
+  }
+
+  setPersonaDrawerOpen(open: boolean): void {
+    if (open === this.state.personaDrawerOpen) return;
+    this.setState({
+      personaDrawerOpen: open,
+      selectedEntity: open ? null : this.state.selectedEntity,
+    });
+  }
+
+  setQuickAdd(quickAdd: QuickAddTarget | null): void {
+    this.setState({ quickAdd });
   }
 
   setThemePreference(themePreference: ThemePreference): void {
