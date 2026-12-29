@@ -9,6 +9,7 @@ import {
   addStep,
   addStory,
   assignPersonaToStory,
+  clearDanglingActivityRefs,
   deleteActivity,
   deletePersona,
   deleteRelease,
@@ -17,8 +18,11 @@ import {
   moveRelease,
   moveStep,
   moveStory,
+  reassignAllOrphanStories,
+  removeDanglingPersonaRefs,
   reorderActivities,
   reorderPersonas,
+  resolveDuplicateIds,
   updateActivity,
   updateMeta,
   updatePersona,
@@ -29,8 +33,11 @@ import {
 import { Store, UNASSIGNED_PERSONA_FILTER, type AppState } from './state/store';
 import {
   attachWindowFileDrop,
-  downloadStoryMapJson,
-  openJsonFileViaPicker,
+  openJsonFile,
+  reloadFromFileHandle,
+  saveStoryMapWithPickerOrDownload,
+  saveToFileHandle,
+  type LocalFileHandle,
 } from './io/fileService';
 import { createToolbar } from './ui/toolbar';
 import { renderValidationBanners } from './ui/validationBanner';
@@ -100,6 +107,7 @@ function bootstrap(): void {
   toastEl.hidden = true;
 
   let activeEditorHandle: EditorDrawerHandle | null = null;
+  let activeFileHandle: LocalFileHandle | null = null;
   let pointerDown = false;
 
   window.addEventListener(
@@ -134,34 +142,41 @@ function bootstrap(): void {
     return window.confirm(`You have unsaved changes. ${actionDescription} anyway?`);
   }
 
-  function loadJsonContent(name: string, content: string): void {
+  function loadJsonContent(
+    name: string,
+    content: string,
+    handle: LocalFileHandle | null = null,
+    verb: 'Loaded' | 'Reloaded' = 'Loaded',
+  ): void {
     const result = importStoryMap(content);
     if (!result.ok) {
       store.setLoadError(result.validation);
       return;
     }
 
+    activeFileHandle = handle;
     store.loadMap(result.map, result.validation, {
       fileName: name,
       dirty: false,
+      hasFileHandle: handle !== null,
     });
 
     const warningCount = result.validation.warnings.length;
     if (warningCount > 0) {
       store.showToast(
-        `Loaded ${name} with ${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}`,
+        `${verb} ${name} with ${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}`,
       );
     } else {
-      store.showToast(`Loaded ${name}`);
+      store.showToast(`${verb} ${name}`);
     }
   }
 
   async function handleOpenFile(): Promise<void> {
     if (!confirmDiscardIfDirty('Open another file')) return;
     try {
-      const file = await openJsonFileViaPicker();
+      const file = await openJsonFile();
       if (!file) return;
-      loadJsonContent(file.name, file.content);
+      loadJsonContent(file.name, file.content, file.handle);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       store.setLoadError(
@@ -176,20 +191,68 @@ function bootstrap(): void {
     }
   }
 
-  function handleLoadSample(): void {
-    if (!confirmDiscardIfDirty('Load the sample map')) return;
-    loadJsonContent('sample-storymap.json', sampleStoryMapRaw);
+  async function handleReloadFile(): Promise<void> {
+    if (!activeFileHandle) return;
+    if (!confirmDiscardIfDirty(`Reload "${activeFileHandle.name}" from disk`)) return;
+    try {
+      const file = await reloadFromFileHandle(activeFileHandle);
+      loadJsonContent(file.name, file.content, file.handle, 'Reloaded');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      store.setLoadError(
+        buildValidationResult([
+          {
+            severity: 'error',
+            code: 'INVALID_JSON',
+            message: `Failed to reload from disk: ${message}`,
+          },
+        ]),
+      );
+    }
   }
 
-  function handleDownloadFile(): void {
+  function handleLoadSample(): void {
+    if (!confirmDiscardIfDirty('Load the sample map')) return;
+    loadJsonContent('sample-storymap.json', sampleStoryMapRaw, null);
+  }
+
+  async function handleSaveFile(forceSaveAs = false): Promise<void> {
     flushActiveEditor();
     const state = store.getState();
-    const { fileName, updatedAt } = downloadStoryMapJson(state.map, {
-      preferredFileName: state.fileName,
-      updateTimestamp: state.dirty,
-    });
-    store.markSaved(fileName, updatedAt);
-    store.showToast(`Downloaded ${fileName}`);
+    try {
+      const result =
+        !forceSaveAs && activeFileHandle
+          ? await saveToFileHandle(activeFileHandle, state.map, {
+              updateTimestamp: state.dirty,
+            })
+          : await saveStoryMapWithPickerOrDownload(state.map, {
+              preferredFileName: state.fileName,
+              updateTimestamp: state.dirty,
+            });
+
+      if (!result) return;
+
+      if (result.handle) {
+        activeFileHandle = result.handle;
+      }
+      store.markSaved(result.fileName, result.updatedAt, activeFileHandle !== null);
+      store.showToast(
+        result.mode === 'in-place'
+          ? `Saved ${result.fileName}`
+          : `Downloaded ${result.fileName}`,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      store.setLoadError(
+        buildValidationResult([
+          {
+            severity: 'error',
+            code: 'INVALID_JSON',
+            message: `Failed to save file: ${message}`,
+          },
+        ]),
+      );
+    }
   }
 
   async function handleCopyStoryId(storyId: string): Promise<void> {
@@ -244,14 +307,23 @@ function bootstrap(): void {
     },
     onNewMap: () => {
       if (!confirmDiscardIfDirty('Start a new story map')) return;
+      activeFileHandle = null;
       store.newMap();
       store.showToast('Created new story map');
     },
     onOpenFile: () => {
       void handleOpenFile();
     },
+    onReloadFile: () => {
+      void handleReloadFile();
+    },
     onLoadSample: handleLoadSample,
-    onDownloadFile: handleDownloadFile,
+    onSaveFile: () => {
+      void handleSaveFile(false);
+    },
+    onSaveAsFile: () => {
+      void handleSaveFile(true);
+    },
     onTogglePersonaDrawer: () => {
       flushActiveEditor();
       store.setPersonaDrawerOpen(!store.getState().personaDrawerOpen);
@@ -317,6 +389,71 @@ function bootstrap(): void {
       const bannerNode = renderValidationBanners(state, {
         onDismissLoadError: () => store.setLoadError(null),
         onCloseWarnings: () => store.toggleValidationBanner(false),
+        onResolveDuplicateIds: () => {
+          flushActiveEditor();
+          const { map: healed, renamed } = resolveDuplicateIds(store.getState().map);
+          if (renamed.length === 0) return;
+          store.commitMap(healed);
+          store.showToast(
+            `Fixed ${renamed.length} duplicate ${renamed.length === 1 ? 'ID' : 'IDs'}`,
+          );
+        },
+        onCreateMissingPersona: (personaId) => {
+          flushActiveEditor();
+          const currentMap = store.getState().map;
+          if (currentMap.personas.some((p) => p.id.toUpperCase() === personaId.toUpperCase())) {
+            return;
+          }
+          const { map: nextMap, persona } = addPersona(currentMap, {
+            id: personaId,
+            name: personaId,
+          });
+          store.commitMap(nextMap);
+          store.showToast(`Created persona ${persona.id}`);
+        },
+        onRemoveDanglingPersonaRefs: (personaId) => {
+          flushActiveEditor();
+          const nextMap = removeDanglingPersonaRefs(store.getState().map, personaId);
+          store.commitMap(nextMap);
+          store.showToast(
+            personaId
+              ? `Removed unresolved persona "${personaId}" references`
+              : 'Cleaned unresolved/duplicate persona references',
+          );
+        },
+        onCreateMissingActivity: (activityId) => {
+          flushActiveEditor();
+          const currentMap = store.getState().map;
+          if (currentMap.activities.some((a) => a.id.toUpperCase() === activityId.toUpperCase())) {
+            return;
+          }
+          const { map: nextMap, activity } = addActivity(currentMap, {
+            id: activityId,
+            title: activityId,
+          });
+          store.commitMap(nextMap);
+          store.selectEntity({ kind: 'activity', id: activity.id });
+          store.showToast(`Created activity ${activity.id}`);
+        },
+        onClearDanglingActivityRefs: (activityId) => {
+          flushActiveEditor();
+          const nextMap = clearDanglingActivityRefs(store.getState().map, activityId);
+          store.commitMap(nextMap);
+          store.showToast('Cleared missing activity references');
+        },
+        onReassignAllOrphans: () => {
+          flushActiveEditor();
+          const currentMap = store.getState().map;
+          const firstStep = currentMap.steps[0];
+          const firstRelease = currentMap.releases[0];
+          if (!firstStep || !firstRelease) return;
+          store.commitMap(reassignAllOrphanStories(currentMap, firstStep.id, firstRelease.id));
+          store.showToast(`Reassigned orphan stories to ${firstStep.title} / ${firstRelease.title}`);
+        },
+        onInspectEntity: (kind, id) => {
+          flushActiveEditor();
+          store.selectEntity({ kind, id });
+        },
       });
       if (bannerNode) {
         bannerSlot.replaceChildren(bannerNode);
@@ -382,6 +519,22 @@ function bootstrap(): void {
             store.setQuickAdd(null);
             store.selectEntity({ kind: 'activity', id: activity.id });
             store.showToast(`Added activity ${activity.id}`);
+          },
+          onReassignOrphanStory: (storyId, stepId, releaseId) => {
+            flushActiveEditor();
+            store.commitMap(moveStory(store.getState().map, storyId, { stepId, releaseId }));
+            store.showToast(`Reassigned ${storyId}`);
+          },
+          onReassignAllOrphans: () => {
+            flushActiveEditor();
+            const currentMap = store.getState().map;
+            const firstStep = currentMap.steps[0];
+            const firstRelease = currentMap.releases[0];
+            if (!firstStep || !firstRelease) return;
+            store.commitMap(reassignAllOrphanStories(currentMap, firstStep.id, firstRelease.id));
+            store.showToast(
+              `Reassigned orphan stories to ${firstStep.title} / ${firstRelease.title}`,
+            );
           },
           onOpenFile: () => {
             void handleOpenFile();
@@ -541,7 +694,7 @@ function bootstrap(): void {
     },
     onFileRead: (file) => {
       if (!confirmDiscardIfDirty(`Open "${file.name}"`)) return;
-      loadJsonContent(file.name, file.content);
+      loadJsonContent(file.name, file.content, file.handle);
     },
     onError: (message) => {
       store.setLoadError(
@@ -568,7 +721,7 @@ function bootstrap(): void {
 
     if (isMod && event.key.toLowerCase() === 's') {
       event.preventDefault();
-      handleDownloadFile();
+      void handleSaveFile(event.shiftKey);
       return;
     }
 

@@ -1,6 +1,7 @@
 import {
   EXTRA_FIELDS,
   type Activity,
+  type EntityKind,
   type Persona,
   type Release,
   type Step,
@@ -10,11 +11,14 @@ import {
 import {
   allocateStoryId,
   computeNextStoryNumber,
+  ENTITY_ID_PREFIXES,
+  formatEntityId,
   generateNextActivityId,
   generateNextPersonaId,
   generateNextReleaseId,
   generateNextStepId,
   normalizeStoryIdPrefix,
+  parsePrefixedIdNumber,
 } from './ids';
 import { pickNextPersonaColor } from './defaults';
 
@@ -918,4 +922,283 @@ export function getStoryCountForPersona(map: StoryMap, personaId: string): numbe
     (count, story) => (story.personaIds?.includes(personaId) ? count + 1 : count),
     0,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Recovery Operations (for manual / external agent edits)
+// ---------------------------------------------------------------------------
+
+/**
+ * Reassigns all orphan stories to valid step/release targets while preserving
+ * valid stepId or releaseId values that already exist on each story.
+ */
+export function reassignAllOrphanStories(
+  map: StoryMap,
+  fallbackStepId: string,
+  fallbackReleaseId: string,
+): StoryMap {
+  const validSteps = new Set(map.steps.map((s) => s.id));
+  const validReleases = new Set(map.releases.map((r) => r.id));
+  if (!validSteps.has(fallbackStepId) || !validReleases.has(fallbackReleaseId)) {
+    return map;
+  }
+
+  let nextMap = map;
+  for (const story of map.stories) {
+    const stepOk = validSteps.has(story.stepId);
+    const releaseOk = validReleases.has(story.releaseId);
+    if (stepOk && releaseOk) continue;
+
+    nextMap = moveStory(nextMap, story.id, {
+      stepId: stepOk ? story.stepId : fallbackStepId,
+      releaseId: releaseOk ? story.releaseId : fallbackReleaseId,
+    });
+  }
+
+  return nextMap;
+}
+
+/**
+ * Removes dangling persona references (either a specific `targetPersonaId` or
+ * all undefined persona IDs) and deduplicates `personaIds` on all stories.
+ */
+export function removeDanglingPersonaRefs(
+  map: StoryMap,
+  targetPersonaId?: string,
+): StoryMap {
+  const validPersonas = new Set(map.personas.map((p) => p.id));
+  let changed = false;
+
+  const nextStories = map.stories.map((story) => {
+    if (!story.personaIds || story.personaIds.length === 0) return story;
+
+    const seen = new Set<string>();
+    const filtered: string[] = [];
+    for (const pid of story.personaIds) {
+      const isDangling = !validPersonas.has(pid);
+      const shouldRemove =
+        targetPersonaId !== undefined ? pid === targetPersonaId && isDangling : isDangling;
+      if (shouldRemove) continue;
+      if (!seen.has(pid)) {
+        seen.add(pid);
+        filtered.push(pid);
+      }
+    }
+
+    const sameLength = filtered.length === story.personaIds.length;
+    const sameOrder = sameLength && filtered.every((pid, idx) => pid === story.personaIds![idx]);
+    if (sameOrder) return story;
+
+    changed = true;
+    const updated: Story = copyExtraFields(story, {
+      id: story.id,
+      stepId: story.stepId,
+      releaseId: story.releaseId,
+      title: story.title,
+    });
+    if (filtered.length > 0) {
+      updated.personaIds = filtered;
+    }
+    if (story.description !== undefined) {
+      updated.description = story.description;
+    }
+    return updated;
+  });
+
+  if (!changed) return map;
+  return copyExtraFields(map, {
+    ...map,
+    stories: nextStories,
+  });
+}
+
+/**
+ * Clears dangling `activityId` references on steps (for a specific missing
+ * `targetActivityId` or all missing activity IDs).
+ */
+export function clearDanglingActivityRefs(
+  map: StoryMap,
+  targetActivityId?: string,
+): StoryMap {
+  const validActivities = new Set(map.activities.map((a) => a.id));
+  let changed = false;
+
+  const nextSteps = map.steps.map((step) => {
+    if (!step.activityId) return step;
+    const isDangling = !validActivities.has(step.activityId);
+    const shouldClear =
+      targetActivityId !== undefined
+        ? step.activityId === targetActivityId && isDangling
+        : isDangling;
+    if (!shouldClear) return step;
+
+    changed = true;
+    const updated: Step = copyExtraFields(step, {
+      id: step.id,
+      title: step.title,
+    });
+    if (step.description !== undefined) {
+      updated.description = step.description;
+    }
+    return updated;
+  });
+
+  if (!changed) return map;
+  return copyExtraFields(map, {
+    ...map,
+    steps: nextSteps,
+  });
+}
+
+export interface DuplicateIdResolution {
+  kind: EntityKind;
+  oldId: string;
+  newId: string;
+}
+
+function allocateGloballyUniqueEntityId(
+  prefix: string,
+  usedUpper: Set<string>,
+  padLength = 2,
+): string {
+  let maxNumber = 0;
+  for (const id of usedUpper) {
+    const parsed = parsePrefixedIdNumber(id, prefix);
+    if (parsed !== null && parsed > maxNumber) {
+      maxNumber = parsed;
+    }
+  }
+
+  let candidate = maxNumber + 1;
+  let nextId = formatEntityId(prefix, candidate, padLength);
+  while (usedUpper.has(nextId.toUpperCase())) {
+    candidate += 1;
+    nextId = formatEntityId(prefix, candidate, padLength);
+  }
+  usedUpper.add(nextId.toUpperCase());
+  return nextId;
+}
+
+/**
+ * Resolves case-insensitive duplicate IDs across all collections by keeping the
+ * first occurrence intact and assigning fresh, globally unique IDs to colliding
+ * subsequent entries. Story renames advance `meta.nextStoryNumber` monotonically.
+ */
+export function resolveDuplicateIds(map: StoryMap): {
+  map: StoryMap;
+  renamed: DuplicateIdResolution[];
+} {
+  const usedUpper = new Set<string>();
+  const allExistingUpper = new Set<string>();
+
+  for (const p of map.personas) if (p.id.trim()) allExistingUpper.add(p.id.toUpperCase());
+  for (const a of map.activities) if (a.id.trim()) allExistingUpper.add(a.id.toUpperCase());
+  for (const s of map.steps) if (s.id.trim()) allExistingUpper.add(s.id.toUpperCase());
+  for (const r of map.releases) if (r.id.trim()) allExistingUpper.add(r.id.toUpperCase());
+  for (const st of map.stories) if (st.id.trim()) allExistingUpper.add(st.id.toUpperCase());
+
+  const renamed: DuplicateIdResolution[] = [];
+
+  const personas = map.personas.map((persona) => {
+    const upper = persona.id.toUpperCase();
+    if (persona.id.trim() && !usedUpper.has(upper)) {
+      usedUpper.add(upper);
+      return persona;
+    }
+    const newId = allocateGloballyUniqueEntityId(ENTITY_ID_PREFIXES.persona, allExistingUpper, 2);
+    usedUpper.add(newId.toUpperCase());
+    renamed.push({ kind: 'persona', oldId: persona.id, newId });
+    return copyExtraFields(persona, { ...persona, id: newId });
+  });
+
+  const activities = map.activities.map((activity) => {
+    const upper = activity.id.toUpperCase();
+    if (activity.id.trim() && !usedUpper.has(upper)) {
+      usedUpper.add(upper);
+      return activity;
+    }
+    const newId = allocateGloballyUniqueEntityId(ENTITY_ID_PREFIXES.activity, allExistingUpper, 2);
+    usedUpper.add(newId.toUpperCase());
+    renamed.push({ kind: 'activity', oldId: activity.id, newId });
+    return copyExtraFields(activity, { ...activity, id: newId });
+  });
+
+  const steps = map.steps.map((step) => {
+    const upper = step.id.toUpperCase();
+    if (step.id.trim() && !usedUpper.has(upper)) {
+      usedUpper.add(upper);
+      return step;
+    }
+    const newId = allocateGloballyUniqueEntityId(ENTITY_ID_PREFIXES.step, allExistingUpper, 2);
+    usedUpper.add(newId.toUpperCase());
+    renamed.push({ kind: 'step', oldId: step.id, newId });
+    return copyExtraFields(step, { ...step, id: newId });
+  });
+
+  const releases = map.releases.map((release) => {
+    const upper = release.id.toUpperCase();
+    if (release.id.trim() && !usedUpper.has(upper)) {
+      usedUpper.add(upper);
+      return release;
+    }
+    const newId = allocateGloballyUniqueEntityId(ENTITY_ID_PREFIXES.release, allExistingUpper, 2);
+    usedUpper.add(newId.toUpperCase());
+    renamed.push({ kind: 'release', oldId: release.id, newId });
+    return copyExtraFields(release, { ...release, id: newId });
+  });
+
+  let nextStoryNumber = map.meta.nextStoryNumber;
+  const workingStories: Story[] = [];
+
+  for (const story of map.stories) {
+    const upper = story.id.toUpperCase();
+    if (story.id.trim() && !usedUpper.has(upper)) {
+      usedUpper.add(upper);
+      workingStories.push(story);
+      continue;
+    }
+
+    let allocated = allocateStoryId({
+      meta: { ...map.meta, nextStoryNumber },
+      stories: [...map.stories, ...workingStories],
+    });
+    while (allExistingUpper.has(allocated.id.toUpperCase())) {
+      allocated = allocateStoryId({
+        meta: { ...map.meta, nextStoryNumber: allocated.nextStoryNumber },
+        stories: [...map.stories, ...workingStories],
+      });
+    }
+
+    nextStoryNumber = allocated.nextStoryNumber;
+    allExistingUpper.add(allocated.id.toUpperCase());
+    usedUpper.add(allocated.id.toUpperCase());
+    renamed.push({ kind: 'story', oldId: story.id, newId: allocated.id });
+    workingStories.push(copyExtraFields(story, { ...story, id: allocated.id }));
+  }
+
+  if (renamed.length === 0) {
+    return { map, renamed };
+  }
+
+  const nextMeta = copyExtraFields(map.meta, {
+    ...map.meta,
+    nextStoryNumber: computeNextStoryNumber(
+      workingStories,
+      map.meta.storyIdPrefix,
+      nextStoryNumber,
+    ),
+  });
+
+  return {
+    renamed,
+    map: copyExtraFields(map, {
+      ...map,
+      meta: nextMeta,
+      personas,
+      activities,
+      steps,
+      releases,
+      stories: workingStories,
+    }),
+  };
 }

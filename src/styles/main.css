@@ -1693,3 +1693,72 @@ body,
   line-height: 1.4;
 }
 
+/* --------------------------------------------------------------------------
+ * Phase 4: File System Link Indicator & Recovery UI
+ * -------------------------------------------------------------------------- */
+
+.toolbar-filename-linked {
+  color: var(--success-text);
+  background: var(--success-bg);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.btn-xs {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 0.72rem;
+}
+
+.select-xs {
+  height: 24px;
+  padding: 0 20px 0 7px;
+  font-size: 0.73rem;
+  min-width: 0;
+  flex: 1 1 80px;
+}
+
+.validation-banner-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.validation-quickfix-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.validation-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.orphan-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.orphan-header-top h2 {
+  margin: 0;
+}
+
+.orphan-reassign-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+

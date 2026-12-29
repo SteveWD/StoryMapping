@@ -1,4 +1,5 @@
 import { getStoryCountForPersona } from '../model/operations';
+import { isFileSystemAccessSupported } from '../io/fileService';
 import {
   hasActiveFilters,
   storyMatchesFilters,
@@ -10,8 +11,10 @@ export interface ToolbarActions {
   onEditMeta: () => void;
   onNewMap: () => void;
   onOpenFile: () => void;
+  onReloadFile: () => void;
   onLoadSample: () => void;
-  onDownloadFile: () => void;
+  onSaveFile: () => void;
+  onSaveAsFile: () => void;
   onTogglePersonaDrawer: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -99,8 +102,18 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
   openBtn.type = 'button';
   openBtn.className = 'btn btn-secondary';
   openBtn.textContent = 'Open JSON';
-  openBtn.title = 'Open a local .json story map file (or drag & drop anywhere)';
+  openBtn.title = isFileSystemAccessSupported()
+    ? 'Open a local .json story map file from disk (supports in-place Save & Reload)'
+    : 'Open a local .json story map file (or drag & drop anywhere)';
   openBtn.addEventListener('click', actions.onOpenFile);
+
+  const reloadBtn = document.createElement('button');
+  reloadBtn.type = 'button';
+  reloadBtn.className = 'btn btn-secondary';
+  reloadBtn.textContent = 'Reload';
+  reloadBtn.title = 'Reload from disk to pull in external / AI agent edits';
+  reloadBtn.hidden = true;
+  reloadBtn.addEventListener('click', actions.onReloadFile);
 
   const sampleBtn = document.createElement('button');
   sampleBtn.type = 'button';
@@ -109,12 +122,20 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
   sampleBtn.title = 'Load the bundled Invoice Tracker sample map';
   sampleBtn.addEventListener('click', actions.onLoadSample);
 
-  const downloadBtn = document.createElement('button');
-  downloadBtn.type = 'button';
-  downloadBtn.className = 'btn btn-primary';
-  downloadBtn.textContent = 'Download JSON';
-  downloadBtn.title = 'Export canonical JSON file (Ctrl/Cmd+S)';
-  downloadBtn.addEventListener('click', actions.onDownloadFile);
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'btn btn-primary';
+  saveBtn.textContent = isFileSystemAccessSupported() ? 'Save JSON' : 'Download JSON';
+  saveBtn.title = 'Save canonical JSON file (Ctrl/Cmd+S)';
+  saveBtn.addEventListener('click', actions.onSaveFile);
+
+  const saveAsBtn = document.createElement('button');
+  saveAsBtn.type = 'button';
+  saveAsBtn.className = 'btn btn-ghost';
+  saveAsBtn.textContent = 'Save As';
+  saveAsBtn.title = 'Save a copy to another file (Ctrl/Cmd+Shift+S)';
+  saveAsBtn.hidden = true;
+  saveAsBtn.addEventListener('click', actions.onSaveAsFile);
 
   const historyDivider = document.createElement('span');
   historyDivider.className = 'toolbar-divider';
@@ -139,8 +160,10 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
   fileGroup.append(
     newBtn,
     openBtn,
+    reloadBtn,
     sampleBtn,
-    downloadBtn,
+    saveBtn,
+    saveAsBtn,
     historyDivider,
     undoBtn,
     redoBtn,
@@ -236,9 +259,31 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
     if (state.fileName) {
       fileNameEl.textContent = state.fileName;
       fileNameEl.hidden = false;
+      fileNameEl.classList.toggle('toolbar-filename-linked', state.hasFileHandle);
+      fileNameEl.title = state.hasFileHandle
+        ? `Linked to local file "${state.fileName}" — Save writes in-place and Reload reads external edits`
+        : state.fileName;
     } else {
       fileNameEl.textContent = '';
       fileNameEl.hidden = true;
+      fileNameEl.classList.remove('toolbar-filename-linked');
+      fileNameEl.title = '';
+    }
+
+    // File System Access controls
+    reloadBtn.hidden = !state.hasFileHandle;
+    if (state.hasFileHandle) {
+      reloadBtn.title = `Reload "${state.fileName ?? 'file'}" from disk to pull in external / AI agent edits`;
+      saveBtn.textContent = 'Save';
+      saveBtn.title = `Save in-place to "${state.fileName ?? 'file'}" (Ctrl/Cmd+S)`;
+      saveAsBtn.hidden = false;
+    } else {
+      const fsaSupported = isFileSystemAccessSupported();
+      saveBtn.textContent = fsaSupported ? 'Save JSON' : 'Download JSON';
+      saveBtn.title = fsaSupported
+        ? 'Save canonical JSON file to disk (Ctrl/Cmd+S)'
+        : 'Download canonical JSON file (Ctrl/Cmd+S)';
+      saveAsBtn.hidden = true;
     }
 
     // Undo / Redo states

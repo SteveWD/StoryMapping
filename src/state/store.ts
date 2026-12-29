@@ -44,6 +44,7 @@ export interface AppState {
   future: StoryMap[];
   dirty: boolean;
   fileName: string | null;
+  hasFileHandle: boolean;
   selectedEntity: SelectedEntity | null;
   personaDrawerOpen: boolean;
   quickAdd: QuickAddTarget | null;
@@ -240,6 +241,7 @@ export class Store {
       future: [],
       dirty: initialDirty,
       fileName: initialFileName,
+      hasFileHandle: false,
       selectedEntity: null,
       personaDrawerOpen: false,
       quickAdd: null,
@@ -367,7 +369,7 @@ export class Store {
   loadMap(
     map: StoryMap,
     validation: ValidationResult,
-    options: { fileName?: string | null; dirty?: boolean } = {},
+    options: { fileName?: string | null; dirty?: boolean; hasFileHandle?: boolean } = {},
   ): void {
     this.setState(
       {
@@ -376,6 +378,7 @@ export class Store {
         future: [],
         dirty: options.dirty ?? false,
         fileName: options.fileName ?? null,
+        hasFileHandle: options.hasFileHandle ?? false,
         selectedEntity: null,
         personaDrawerOpen: false,
         quickAdd: null,
@@ -392,7 +395,11 @@ export class Store {
 
   newMap(): void {
     const fresh = createDefaultStoryMap();
-    this.loadMap(fresh, validateStoryMap(fresh), { fileName: null, dirty: false });
+    this.loadMap(fresh, validateStoryMap(fresh), {
+      fileName: null,
+      dirty: false,
+      hasFileHandle: false,
+    });
   }
 
   setLoadError(validation: ValidationResult | null): void {
@@ -522,7 +529,7 @@ export class Store {
     this.setThemePreference(nextTheme);
   }
 
-  markSaved(fileName?: string | null, updatedAt?: string): void {
+  markSaved(fileName?: string | null, updatedAt?: string, hasFileHandle?: boolean): void {
     const nextMap =
       updatedAt !== undefined
         ? {
@@ -539,6 +546,7 @@ export class Store {
         map: nextMap,
         dirty: false,
         fileName: fileName !== undefined ? fileName : this.state.fileName,
+        hasFileHandle: hasFileHandle !== undefined ? hasFileHandle : this.state.hasFileHandle,
       },
       true,
     );

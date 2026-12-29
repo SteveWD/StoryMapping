@@ -19,6 +19,8 @@ export interface BoardActions {
   onQuickAddStep: (title: string) => void;
   onQuickAddRelease: (title: string) => void;
   onQuickAddActivity: (title: string) => void;
+  onReassignOrphanStory: (storyId: string, stepId: string, releaseId: string) => void;
+  onReassignAllOrphans: () => void;
   onOpenFile: () => void;
   onLoadSample: () => void;
 }
@@ -637,20 +639,34 @@ export function renderBoardScroller(
   // Conditional Orphan / Unassigned Stories section
   const orphanStories = getOrphanStories(map);
   if (orphanStories.length > 0) {
+    const canReassign = map.steps.length > 0 && map.releases.length > 0;
     const orphanSection = document.createElement('section');
     orphanSection.className = 'orphan-section';
 
     const orphanHeader = document.createElement('div');
     orphanHeader.className = 'orphan-section-header';
 
+    const orphanTitleRow = document.createElement('div');
+    orphanTitleRow.className = 'orphan-header-top';
+
     const orphanTitle = document.createElement('h2');
     orphanTitle.textContent = `Unassigned / Needs Attention (${orphanStories.length})`;
+    orphanTitleRow.append(orphanTitle);
+
+    if (canReassign && orphanStories.length > 1) {
+      const reassignAllBtn = document.createElement('button');
+      reassignAllBtn.type = 'button';
+      reassignAllBtn.className = 'btn btn-secondary btn-sm';
+      reassignAllBtn.textContent = 'Reassign All to First Valid Cell';
+      reassignAllBtn.addEventListener('click', actions.onReassignAllOrphans);
+      orphanTitleRow.append(reassignAllBtn);
+    }
 
     const orphanHint = document.createElement('p');
     orphanHint.textContent =
-      'These stories reference a missing stepId or releaseId. Drag a card onto a board cell or click it to reassign.';
+      'These stories reference a missing stepId or releaseId. Reassign inline below, drag a card onto a board cell, or click it to edit.';
 
-    orphanHeader.append(orphanTitle, orphanHint);
+    orphanHeader.append(orphanTitleRow, orphanHint);
 
     const orphanList = document.createElement('div');
     orphanList.className = 'orphan-card-list';
@@ -672,6 +688,52 @@ export function renderBoardScroller(
         onCopyId: actions.onCopyStoryId,
       });
       dragDrop.attachStoryDrag(card, story.id);
+
+      if (canReassign) {
+        const quickFixForm = document.createElement('form');
+        quickFixForm.className = 'orphan-reassign-bar';
+        quickFixForm.addEventListener('click', (event) => event.stopPropagation());
+
+        const stepSelect = document.createElement('select');
+        stepSelect.className = 'select-input select-xs';
+        stepSelect.setAttribute('aria-label', `Target step for ${story.id}`);
+        for (const step of map.steps) {
+          const opt = document.createElement('option');
+          opt.value = step.id;
+          opt.textContent = step.title;
+          stepSelect.append(opt);
+        }
+        if (map.steps.some((s) => s.id === story.stepId)) {
+          stepSelect.value = story.stepId;
+        }
+
+        const releaseSelect = document.createElement('select');
+        releaseSelect.className = 'select-input select-xs';
+        releaseSelect.setAttribute('aria-label', `Target release for ${story.id}`);
+        for (const release of map.releases) {
+          const opt = document.createElement('option');
+          opt.value = release.id;
+          opt.textContent = release.title;
+          releaseSelect.append(opt);
+        }
+        if (map.releases.some((r) => r.id === story.releaseId)) {
+          releaseSelect.value = story.releaseId;
+        }
+
+        const assignBtn = document.createElement('button');
+        assignBtn.type = 'submit';
+        assignBtn.className = 'btn btn-primary btn-xs';
+        assignBtn.textContent = 'Reassign';
+
+        quickFixForm.append(stepSelect, releaseSelect, assignBtn);
+        quickFixForm.addEventListener('submit', (event) => {
+          event.preventDefault();
+          actions.onReassignOrphanStory(story.id, stepSelect.value, releaseSelect.value);
+        });
+
+        card.append(quickFixForm);
+      }
+
       orphanList.append(card);
     }
 

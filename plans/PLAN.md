@@ -347,14 +347,14 @@ StoryMapping/
 
 **Exit criteria:** [x] Full map creation from scratch (including defining personas and attaching them to stories), reorganization via drag-and-drop, undo/redo, and round-trip JSON save/load work smoothly.
 
-### Phase 4: Agent Workflow Polish & Static Packaging
+### Phase 4: Agent Workflow Polish & Static Packaging (Complete)
 **Goal:** Make collaborating with an AI agent on other projects' `storymap.json` files seamless.
-- [ ] Add progressive **File System Access API** support (`Open Local File`, `Save` in-place via `Ctrl/Cmd+S`, `Reload from Disk` to pull in changes made by an AI agent).
-- [ ] Add recovery UI for orphan stories, unresolved persona references, or duplicate IDs introduced by manual/agent edits.
-- [ ] Write `docs/AGENT_GUIDE.md` explaining the JSON structure, persona definitions, ID rules, and editing conventions for AI agents, and update `README.md` with setup, build, and usage instructions.
-- [ ] Verify static production build (`npm run build` -> `dist/`).
+- [x] Add progressive **File System Access API** support (`Open Local File`, `Save` in-place via `Ctrl/Cmd+S`, `Reload from Disk` to pull in changes made by an AI agent).
+- [x] Add recovery UI for orphan stories, unresolved persona references, or duplicate IDs introduced by manual/agent edits.
+- [x] Write `docs/AGENT_GUIDE.md` explaining the JSON structure, persona definitions, ID rules, and editing conventions for AI agents, and update `README.md` with setup, build, and usage instructions.
+- [x] Verify static production build (`npm run build` -> `dist/`).
 
-**Exit criteria:** [ ] End-to-end workflow verified: create map in browser -> save `storymap.json` -> edit externally (simulating an agent adding/moving stories) -> reload in browser -> verify clean rendering, intact IDs, and minimal git diff on re-save.
+**Exit criteria:** [x] End-to-end workflow verified: create map in browser -> save `storymap.json` -> edit externally (simulating an agent adding/moving stories) -> reload in browser -> verify clean rendering, intact IDs, and minimal git diff on re-save.
 
 ---
 
