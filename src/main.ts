@@ -112,6 +112,7 @@ function bootstrap(): void {
 
   let activeEditorHandle: EditorDrawerHandle | null = null;
   let activeFileHandle: LocalFileHandle | null = null;
+  let pendingFocusNewCriterion = false;
   let pointerDown = false;
 
   window.addEventListener(
@@ -610,25 +611,33 @@ function bootstrap(): void {
         });
         drawerSlot.replaceChildren(personaDrawer);
       } else if (state.selectedEntity) {
-        const editorHandle = renderEditorDrawer(state.map, state.selectedEntity, {
-          isPointerDown: () => pointerDown,
-          onClose: () => store.selectEntity(null),
-          onCopyStoryId: (storyId) => {
-            void handleCopyStoryId(storyId);
-          },
-          onOpenPersonaManager: () => store.setPersonaDrawerOpen(true),
-          onUpdateMeta: (patch) => {
-            store.commitMap(updateMeta(store.getState().map, patch));
-            store.showToast('Updated map settings');
-          },
-          onUpdateStory: (storyId, patch) => {
-            const nextMap = updateStory(store.getState().map, storyId, patch);
-            store.commitMap(nextMap);
-            if (patch.id && patch.id.trim() && patch.id.trim() !== storyId) {
-              store.selectEntity({ kind: 'story', id: patch.id.trim() });
-              store.showToast(`Renamed story to ${patch.id.trim()}`);
-            }
-          },
+        const focusNewCriterion = pendingFocusNewCriterion;
+        pendingFocusNewCriterion = false;
+        const editorHandle = renderEditorDrawer(
+          state.map,
+          state.selectedEntity,
+          {
+            isPointerDown: () => pointerDown,
+            onClose: () => store.selectEntity(null),
+            onCopyStoryId: (storyId) => {
+              void handleCopyStoryId(storyId);
+            },
+            onOpenPersonaManager: () => store.setPersonaDrawerOpen(true),
+            onUpdateMeta: (patch) => {
+              store.commitMap(updateMeta(store.getState().map, patch));
+              store.showToast('Updated map settings');
+            },
+            onUpdateStory: (storyId, patch, options) => {
+              if (options?.refocusNewCriterion) {
+                pendingFocusNewCriterion = true;
+              }
+              const nextMap = updateStory(store.getState().map, storyId, patch);
+              store.commitMap(nextMap);
+              if (patch.id && patch.id.trim() && patch.id.trim() !== storyId) {
+                store.selectEntity({ kind: 'story', id: patch.id.trim() });
+                store.showToast(`Renamed story to ${patch.id.trim()}`);
+              }
+            },
           onMoveStory: (storyId, stepId, releaseId, indexInCell) => {
             const currentMap = store.getState().map;
             if (isStoryMoveNoOp(currentMap, storyId, stepId, releaseId, indexInCell)) {
@@ -691,7 +700,9 @@ function bootstrap(): void {
             store.commitMap(deleteActivity(store.getState().map, activityId));
             store.showToast(`Deleted activity ${activityId}`);
           },
-        });
+        },
+          { focusNewCriterion },
+        );
         activeEditorHandle = editorHandle;
         if (editorHandle) {
           drawerSlot.replaceChildren(editorHandle.element);

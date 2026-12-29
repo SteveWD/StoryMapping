@@ -351,15 +351,25 @@ export function renderBoardScroller(
       grid.append(cornerActivities);
 
       const runs = buildActivityRuns(map.steps, map.activities);
-      for (const run of runs) {
+      const lastRunIndexByActivityId = new Map<string, number>();
+      runs.forEach((run, index) => {
+        if (run.activity) {
+          lastRunIndexByActivityId.set(run.activity.id, index);
+        }
+      });
+
+      runs.forEach((run, runIndex) => {
         const cell = document.createElement('div');
         cell.className = 'activity-header-cell';
         cell.style.gridColumn = `span ${run.span}`;
 
         if (run.activity) {
           const activity = run.activity;
+          const isLastRunOfActivity = lastRunIndexByActivityId.get(activity.id) === runIndex;
           const isAddingStepInActivity =
-            state.quickAdd?.kind === 'step' && state.quickAdd.activityId === activity.id;
+            isLastRunOfActivity &&
+            state.quickAdd?.kind === 'step' &&
+            state.quickAdd.activityId === activity.id;
 
           cell.classList.add('activity-header-assigned');
           if (
@@ -427,7 +437,7 @@ export function renderBoardScroller(
         }
 
         grid.append(cell);
-      }
+      });
 
       // Trailing add-activity cell
       const addActivityCell = document.createElement('div');

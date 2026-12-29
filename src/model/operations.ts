@@ -488,7 +488,8 @@ export function moveStep(map: StoryMap, stepId: string, toIndex: number): StoryM
  * Atomically assigns (or clears) `step.activityId`. When assigning to an
  * activity that already has steps elsewhere in the backbone, slides the step
  * immediately after that activity's last step so the activity stays a single
- * contiguous header. Returns the original map on no-op.
+ * contiguous header. Also reunites a step belonging to a split (non-contiguous)
+ * activity span. Returns the original map on no-op.
  */
 export function assignStepToActivity(
   map: StoryMap,
@@ -503,7 +504,22 @@ export function assignStepToActivity(
   const nextActivityId = activityId === null ? undefined : cleanOptionalText(activityId);
 
   if (currentActivityId === nextActivityId) {
-    return map;
+    if (nextActivityId === undefined) {
+      return map;
+    }
+    const matchingIndices: number[] = [];
+    map.steps.forEach((step, idx) => {
+      if (cleanOptionalText(step.activityId) === nextActivityId) {
+        matchingIndices.push(idx);
+      }
+    });
+    const isContiguous =
+      matchingIndices.length <= 1 ||
+      matchingIndices[matchingIndices.length - 1]! - matchingIndices[0]! + 1 ===
+        matchingIndices.length;
+    if (isContiguous) {
+      return map;
+    }
   }
 
   const updatedStep: Step = copyExtraFields(currentStep, {
@@ -523,7 +539,7 @@ export function assignStepToActivity(
   if (nextActivityId !== undefined) {
     let lastMatchIndex = -1;
     for (let i = 0; i < remaining.length; i += 1) {
-      if (remaining[i]?.activityId === nextActivityId) {
+      if (cleanOptionalText(remaining[i]?.activityId) === nextActivityId) {
         lastMatchIndex = i;
       }
     }

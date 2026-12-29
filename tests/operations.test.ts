@@ -374,5 +374,22 @@ describe('operations', () => {
       'STEP-02:-',
       'STEP-03:-',
     ]);
+
+    // Split (non-contiguous) activity span can be reunited by assigning the split step to its activity
+    const splitMap = moveStep(grouped, 'STEP-04', 3); // [STEP-01:ACT-01, STEP-02:-, STEP-03:-, STEP-04:ACT-01]
+    expect(splitMap.steps.map((s) => `${s.id}:${s.activityId ?? '-'}`)).toEqual([
+      'STEP-01:ACT-01',
+      'STEP-02:-',
+      'STEP-03:-',
+      'STEP-04:ACT-01',
+    ]);
+    const reunited = assignStepToActivity(splitMap, 'STEP-04', 'ACT-01');
+    expect(reunited).not.toBe(splitMap);
+    expect(reunited.steps.map((s) => `${s.id}:${s.activityId ?? '-'}`)).toEqual([
+      'STEP-01:ACT-01',
+      'STEP-04:ACT-01',
+      'STEP-02:-',
+      'STEP-03:-',
+    ]);
   });
 });

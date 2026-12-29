@@ -1229,6 +1229,9 @@ body,
 }
 
 .unassigned-activities-bar {
+  position: sticky;
+  left: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1843,6 +1846,9 @@ body,
 
 /* Board Persona Color Legend Bar */
 .persona-legend-bar {
+  position: sticky;
+  left: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   flex-wrap: wrap;

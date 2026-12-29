@@ -18,6 +18,10 @@ export interface EditorDrawerHandle {
   flushPendingEdits: () => void;
 }
 
+export interface EditorDrawerOptions {
+  focusNewCriterion?: boolean;
+}
+
 export interface EditorDrawerActions {
   isPointerDown?: () => boolean;
   onClose: () => void;
@@ -39,6 +43,7 @@ export interface EditorDrawerActions {
       releaseId?: string;
       personaIds?: string[] | null;
     },
+    options?: { refocusNewCriterion?: boolean },
   ) => void;
   onMoveStory: (storyId: string, stepId: string, releaseId: string, indexInCell?: number) => void;
   onDeleteStory: (storyId: string) => void;
@@ -269,6 +274,7 @@ function renderStoryEditor(
   map: StoryMap,
   story: Story,
   actions: EditorDrawerActions,
+  options: EditorDrawerOptions = {},
 ): SubEditorResult {
   const body = document.createElement('div');
   body.className = 'inspector-body';
@@ -290,6 +296,12 @@ function renderStoryEditor(
     { placeholder: 'Context, user intent, and background notes (optional)…', rows: 4 },
   );
 
+  const newCriterionInput = document.createElement('input');
+  newCriterionInput.type = 'text';
+  newCriterionInput.className = 'text-input';
+  newCriterionInput.placeholder = 'Add acceptance criterion…';
+  newCriterionInput.setAttribute('aria-label', 'New acceptance criterion');
+
   const normalizeCriteriaList = (items: readonly string[]): string[] =>
     items.map((item) => item.trim()).filter((item) => item.length > 0);
 
@@ -303,7 +315,11 @@ function renderStoryEditor(
   } => {
     const nextTitle = titleInput.value.trim();
     const nextDesc = descInput.value.trim();
-    const nextCriteria = normalizeCriteriaList(draftCriteria);
+    const pendingNewCriterion = newCriterionInput.value.trim();
+    const combinedCriteria = pendingNewCriterion
+      ? [...draftCriteria, pendingNewCriterion]
+      : draftCriteria;
+    const nextCriteria = normalizeCriteriaList(combinedCriteria);
 
     const patch: {
       title?: string;
@@ -332,6 +348,7 @@ function renderStoryEditor(
     if (patch.acceptanceCriteria !== undefined) {
       savedCriteria = patch.acceptanceCriteria ? [...patch.acceptanceCriteria] : [];
       draftCriteria = [...savedCriteria];
+      newCriterionInput.value = '';
     }
   };
 
@@ -476,13 +493,16 @@ function renderStoryEditor(
   const criteriaList = document.createElement('ul');
   criteriaList.className = 'criteria-list';
 
-  function commitCriteriaChange(nextList: string[]): void {
+  function commitCriteriaChange(
+    nextList: string[],
+    commitOptions?: { refocusNewCriterion?: boolean },
+  ): void {
     draftCriteria = [...nextList];
     const normalized = normalizeCriteriaList(draftCriteria);
     const textPatch = getPendingTextPatch();
     textPatch.acceptanceCriteria = normalized.length > 0 ? normalized : null;
     markTextSynced(textPatch);
-    actions.onUpdateStory(story.id, textPatch);
+    actions.onUpdateStory(story.id, textPatch, commitOptions);
   }
 
   function renderCriteriaRows(): void {
@@ -571,11 +591,7 @@ function renderStoryEditor(
   const addCriterionForm = document.createElement('form');
   addCriterionForm.className = 'inline-override-form';
 
-  const newCriterionInput = document.createElement('input');
-  newCriterionInput.type = 'text';
-  newCriterionInput.className = 'text-input';
-  newCriterionInput.placeholder = 'Add acceptance criterion…';
-  newCriterionInput.setAttribute('aria-label', 'New acceptance criterion');
+  newCriterionInput.addEventListener('blur', handleFieldBlur);
 
   const addCriterionBtn = document.createElement('button');
   addCriterionBtn.type = 'submit';
@@ -591,8 +607,12 @@ function renderStoryEditor(
       return;
     }
     newCriterionInput.value = '';
-    commitCriteriaChange([...draftCriteria, value]);
+    commitCriteriaChange([...draftCriteria, value], { refocusNewCriterion: true });
   });
+
+  if (options.focusNewCriterion) {
+    queueMicrotask(() => newCriterionInput.focus());
+  }
 
   criteriaSection.append(addCriterionForm);
   body.append(criteriaSection);
@@ -1135,6 +1155,7 @@ function renderReleaseEditor(
   let savedTitle = release.title;
   let savedDesc = release.description ?? '';
   const initialColor = getEffectiveReleaseColor(release, releaseIndex);
+  let savedColor = initialColor.toLowerCase();
 
   const colorField = document.createElement('div');
   colorField.className = 'form-field';
@@ -1158,16 +1179,20 @@ function renderReleaseEditor(
   const colorPicker = createColorPicker(
     initialColor,
     (color) => {
+      const normalizedColor = color.toLowerCase();
+      const colorChanged = normalizedColor !== savedColor;
       const nextTitle = titleInput.value.trim();
       const nextDesc = descInput.value.trim();
       const titleChanged = nextTitle.length > 0 && nextTitle !== savedTitle;
       const descChanged = nextDesc !== savedDesc;
+      if (!titleChanged && !descChanged && !colorChanged) return;
       if (titleChanged) savedTitle = nextTitle;
       if (descChanged) savedDesc = nextDesc;
+      if (colorChanged) savedColor = normalizedColor;
       actions.onUpdateRelease(release.id, {
         ...(titleChanged ? { title: nextTitle } : {}),
         ...(descChanged ? { description: nextDesc || null } : {}),
-        color,
+        ...(colorChanged ? { color } : {}),
       });
     },
     { palette: RELEASE_COLOR_PALETTE, ariaLabel: 'Custom release color' },
@@ -1447,6 +1472,7 @@ export function renderEditorDrawer(
   map: StoryMap,
   selected: SelectedEntity,
   actions: EditorDrawerActions,
+  options: EditorDrawerOptions = {},
 ): EditorDrawerHandle | null {
   let headingText = '';
   let result: SubEditorResult | null = null;
@@ -1458,7 +1484,7 @@ export function renderEditorDrawer(
     const story = map.stories.find((s) => s.id === selected.id);
     if (!story) return null;
     headingText = 'Edit Story';
-    result = renderStoryEditor(map, story, actions);
+    result = renderStoryEditor(map, story, actions, options);
   } else if (selected.kind === 'step') {
     headingText = 'Edit Backbone Step';
     result = renderStepEditor(map, selected.id, actions);
