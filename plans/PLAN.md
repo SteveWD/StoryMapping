@@ -1,0 +1,364 @@
+# StoryMapping — Architecture & Implementation Plan
+
+## 1. Overview & Goals
+
+**StoryMapping** is a lightweight, single-user story mapping web application for defining and prioritizing what to build across software projects.
+
+### Core Principles
+- **Browser-only, zero backend:** Runs entirely as static files in the browser with no server storage and no authentication or user management.
+- **Minimal dependencies:** Built with **TypeScript + Vite** (dev/build tooling only) and **zero runtime dependencies**, producing a small, portable static bundle.
+- **JSON file persistence:** Story maps are loaded from and saved to local `.json` files through the browser so each project can version-control its own story map alongside its code.
+- **Stable, human-readable story IDs:** Every story has a unique, user-identifiable ID (e.g., `ST-001`) so you and an AI agent can unambiguously reference specific stories in conversation, commits, and plans.
+- **First-class AI agent interoperability:** The JSON format and accompanying JSON Schema are designed to be directly read, reasoned about, and edited by AI agents working in other project repositories, while round-tripping cleanly with the browser UI.
+
+---
+
+## 2. Domain Model & Story Map Hierarchy
+
+The application models a full 2D Jeff Patton–style story map:
+
+```
+StoryMap
+├── Personas (optional user/actor definitions referenced by stories)
+├── Activities (optional top-level groupings of backbone steps)
+├── Backbone Steps (left-to-right user journey / workflow columns)
+├── Releases / Slices (top-to-bottom horizontal swimlanes, e.g., MVP, Release 2)
+└── Stories (cards placed at a Step × Release intersection, ordered top-to-bottom)
+```
+
+### Entity Responsibilities
+1. **Map Metadata (`meta`):**
+   - `title`: Project or map name.
+   - `description` (optional): High-level context or goals for the project.
+   - `storyIdPrefix`: Prefix for generated story IDs (default: `"ST"`, producing `ST-001`, `ST-002`, etc.).
+   - `nextStoryNumber`: Monotonically increasing integer counter so deleted story IDs are never silently reused.
+   - `updatedAt`: ISO-8601 timestamp updated on save.
+2. **Personas (`personas` — optional):**
+   - Reusable user/actor definitions for the project (e.g., `"Freelancer"`, `"Client"`, `"Admin"`).
+   - Each persona has a stable human-readable ID (e.g., `PER-01`), `name`, optional `description` (role, goals, context), and optional `color` (subtle badge accent color for visual scanning on the board).
+3. **Activities (`activities` — optional):**
+   - High-level user goals or phases spanning one or more contiguous Backbone Steps.
+   - A map can omit activities altogether, or assign only some steps to activities (ungrouped steps render cleanly without forcing artificial groupings).
+4. **Backbone Steps (`steps`):**
+   - Ordered left-to-right sequence representing the user's journey.
+   - Each step has a stable human-readable ID (e.g., `STEP-01`), `title`, optional `description`, and optional `activityId`.
+5. **Release Slices (`releases`):**
+   - Ordered top-to-bottom horizontal swimlanes representing delivery milestones (e.g., `REL-01` "MVP", `REL-02` "V1.1", `REL-03` "Future").
+   - Each release has a stable human-readable ID, `title`, and optional `description`.
+6. **Stories (`stories`):**
+   - Individual user stories placed at the intersection of a `stepId` and `releaseId`.
+   - Each story has:
+     - `id`: Stable, user-identifiable ID (e.g., `ST-001`). Immutable by default once created (with an explicit override only if needed).
+     - `title`: Concise summary of the capability or user outcome.
+     - `description` (optional): Additional detail, notes, or acceptance criteria in plain text / markdown.
+     - `stepId`: Reference to a Backbone Step ID.
+     - `releaseId`: Reference to a Release Slice ID.
+     - `personaIds` (optional): Array of Persona IDs (e.g., `["PER-01"]`) identifying which persona(s) the story serves. Omitted when unassigned.
+
+---
+
+## 3. Agent-Friendly JSON Format & Schema
+
+Because AI agents will read and edit `storymap.json` files directly inside other project repositories, the format optimizes for **clarity, minimal boilerplate, clean git diffs, and low error rate when hand-edited**.
+
+### Design Decisions for Agent & Git Ergonomics
+- **Readable IDs everywhere:** `PER-01`, `ACT-01`, `STEP-01`, `REL-01`, `ST-001` instead of opaque UUIDs. An agent reading the file immediately understands references like `"stepId": "STEP-02"` or `"personaIds": ["PER-01"]`.
+- **Flat collections + array order:**
+  - Because stories live on a 2D grid (`stepId` × `releaseId`) and reference shared personas, storing `personas`, `activities`, `steps`, `releases`, and `stories` as top-level arrays avoids asymmetric nesting and persona duplication.
+  - Ordering within `personas`, `activities`, `steps`, `releases`, and within each `(stepId, releaseId)` cell is determined by **array position**, avoiding brittle manual `order: 0, 1, 2` integer fields that cause merge conflicts or renumbering mistakes when an agent inserts a story.
+- **Deterministic canonical serialization:** When the browser saves JSON, it formats with 2-space indentation, consistent key ordering, trailing newline, and groups `stories` consistently by step order then release order (preserving relative order within each cell) so diffs remain minimal and predictable.
+- **Self-describing schema:** Includes `"schemaVersion": 1` and an optional `"$schema"` pointer to `storymap.schema.json` (Draft 2020-12) so editors and agents can validate files automatically.
+- **Monotonic ID allocation:** `meta.nextStoryNumber` tracks the next numeric ID; on load, the app also scans existing IDs and bumps `nextStoryNumber` if an agent manually added a higher ID (e.g., `ST-015`).
+
+### Example `storymap.json`
+
+```json
+{
+  "$schema": "./storymap.schema.json",
+  "schemaVersion": 1,
+  "meta": {
+    "title": "Invoice Tracker",
+    "description": "Personal tool for creating and tracking client invoices",
+    "storyIdPrefix": "INV",
+    "nextStoryNumber": 4,
+    "updatedAt": "2026-12-29T17:30:00Z"
+  },
+  "personas": [
+    {
+      "id": "PER-01",
+      "name": "Freelancer",
+      "description": "Solo business owner creating invoices and tracking payments",
+      "color": "#3b82f6"
+    },
+    {
+      "id": "PER-02",
+      "name": "Client",
+      "description": "Customer receiving and paying an invoice",
+      "color": "#10b981"
+    }
+  ],
+  "activities": [
+    {
+      "id": "ACT-01",
+      "title": "Client & Invoice Setup"
+    },
+    {
+      "id": "ACT-02",
+      "title": "Payment Tracking"
+    }
+  ],
+  "steps": [
+    {
+      "id": "STEP-01",
+      "activityId": "ACT-01",
+      "title": "Manage Clients"
+    },
+    {
+      "id": "STEP-02",
+      "activityId": "ACT-01",
+      "title": "Create Invoice"
+    },
+    {
+      "id": "STEP-03",
+      "activityId": "ACT-02",
+      "title": "Record Payment"
+    }
+  ],
+  "releases": [
+    {
+      "id": "REL-01",
+      "title": "MVP",
+      "description": "Minimum usable workflow for a single freelancer"
+    },
+    {
+      "id": "REL-02",
+      "title": "Polish & Automation"
+    }
+  ],
+  "stories": [
+    {
+      "id": "INV-001",
+      "stepId": "STEP-01",
+      "releaseId": "REL-01",
+      "personaIds": ["PER-01"],
+      "title": "Add and edit client contact details",
+      "description": "Store client name, email, and billing address."
+    },
+    {
+      "id": "INV-002",
+      "stepId": "STEP-02",
+      "releaseId": "REL-01",
+      "personaIds": ["PER-01", "PER-02"],
+      "title": "Create line-item invoice and export PDF"
+    },
+    {
+      "id": "INV-003",
+      "stepId": "STEP-03",
+      "releaseId": "REL-02",
+      "personaIds": ["PER-01"],
+      "title": "Mark invoice paid and flag overdue balances"
+    }
+  ]
+}
+```
+
+### Schema & Validation Rules
+A canonical JSON Schema file (`schemas/storymap.schema.json`) plus a zero-dependency TypeScript validator (`src/model/validate.ts`) will enforce:
+- **Hard errors** (block load only if JSON is unparseable or missing top-level arrays):
+  - Malformed JSON syntax.
+  - Unsupported `schemaVersion`.
+- **Recoverable warnings** (load the map and show a non-blocking "Validation Issues" banner so agent edits are never silently dropped):
+  - Duplicate IDs across personas, activities, steps, releases, or stories.
+  - A story referencing a missing `stepId` or `releaseId` (rendered in an "Unassigned / Needs Attention" area so the user can reassign it in one click).
+  - A story referencing a missing `personaId` in `personaIds` (highlighted as an unresolved persona tag on the card/drawer so it can be fixed or cleared without losing the story).
+  - A step referencing a missing `activityId` (treated as ungrouped until fixed).
+  - Missing `meta.nextStoryNumber` or a counter lower than existing story IDs (auto-healed in memory).
+- **Unknown extra fields:** Preserved or tolerated gracefully where reasonable, or clearly flagged, so minor agent annotations don't break loading.
+
+### Using Story Maps with an Agent in Other Projects
+- Each target project stores its map file in its repository (e.g., `docs/storymap.json` or `storymap.json`).
+- A concise `docs/AGENT_GUIDE.md` in this repo documents the conventions for agents (ID format, how to add/move/reference stories like `INV-002`, and how to preserve schema validity), which can be referenced or copied into other projects' instructions.
+
+---
+
+## 4. Technical Architecture
+
+### Tech Stack
+- **Language:** TypeScript (strict mode).
+- **Build & Dev Server:** Vite (outputs static `dist/` directory — hostable anywhere or runnable locally via `vite preview` / static HTTP server).
+- **Runtime Dependencies:** **None (0)** — modular Vanilla TypeScript DOM rendering + native browser APIs + modern CSS (CSS Grid, Flexbox, CSS Custom Properties).
+- **Testing:** Vitest (dev dependency only) for unit testing domain logic, validation, serialization, and state transitions.
+
+### Proposed Project Structure
+
+```text
+StoryMapping/
+├── index.html
+├── package.json
+├── tsconfig.json
+├── vite.config.ts
+├── plans/
+│   └── PLAN.md                     # Architecture & implementation plan
+├── schemas/
+│   └── storymap.schema.json        # Canonical JSON Schema (Draft 2020-12)
+├── examples/
+│   └── sample-storymap.json        # Ready-to-load example map
+├── docs/
+│   └── AGENT_GUIDE.md              # Concise spec for AI agents editing storymap.json
+├── src/
+│   ├── main.ts                     # App bootstrap, event wiring, keyboard shortcuts
+│   ├── model/
+│   │   ├── types.ts                # Core TypeScript interfaces
+│   │   ├── ids.ts                  # Monotonic ID generation (ST-001, PER-01, STEP-01, etc.)
+│   │   ├── defaults.ts             # Empty/starter map factory
+│   │   ├── validate.ts             # Structural + referential validator
+│   │   ├── serialize.ts            # Deterministic git-friendly JSON export & import
+│   │   └── operations.ts           # Pure immutable CRUD & move/reorder functions
+│   ├── state/
+│   │   └── store.ts                # App state, undo/redo stack, dirty flag, draft storage
+│   ├── io/
+│   │   └── fileService.ts          # Upload/download + File System Access API helper
+│   ├── ui/
+│   │   ├── toolbar.ts              # Header bar: title, file actions, personas, filter, search, undo/redo
+│   │   ├── board.ts                # 2D CSS Grid story map renderer
+│   │   ├── card.ts                 # Story card rendering (ID badge, persona chips, title, actions)
+│   │   ├── editorDrawer.ts         # Slide-over panel for editing story/step/release/activity
+│   │   ├── personaDrawer.ts        # Slide-over / modal manager for defining & editing personas
+│   │   ├── validationBanner.ts     # Non-blocking warnings & recovery UI
+│   │   └── dragDrop.ts             # HTML5 Drag & Drop for stories, steps, and releases
+│   └── styles/
+│       └── main.css                # Clean, responsive styling with light/dark variables
+└── tests/
+    ├── ids.test.ts
+    ├── validate.test.ts
+    ├── operations.test.ts
+    └── serialize.test.ts
+```
+
+### State Management & Undo/Redo
+- All mutations go through pure functions in `src/model/operations.ts` taking `(map, payload) => nextMap`.
+- `Store` maintains:
+  - `map: StoryMap`
+  - `past: StoryMap[]` and `future: StoryMap[]` (bounded undo/redo stack, e.g., 50 snapshots, wired to `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z`)
+  - `dirty: boolean` (unsaved changes relative to last loaded/saved file)
+  - `selectedId` (currently inspected entity in the detail drawer)
+  - `personaFilterId` (optional active persona filter to highlight stories for one persona)
+  - `searchQuery` (filters/highlights matching story IDs, persona names, titles, and descriptions)
+  - `validationIssues: ValidationIssue[]`
+- **Draft safety:** Every change is debounced and saved to `localStorage` as a recovery draft so an accidental tab refresh never loses work, with a clear "Unsaved changes" indicator until exported/saved to JSON.
+
+### File I/O Strategy
+1. **Universal baseline (works in every browser):**
+   - **Open JSON:** `<input type="file" accept=".json,application/json">` + drag-and-drop a `.json` file onto the window.
+   - **Download JSON:** Generates a Blob with canonical formatting and downloads `<slugified-title>.storymap.json` (or the original filename).
+2. **Progressive enhancement (Chromium browsers via File System Access API):**
+   - When supported (`window.showOpenFilePicker` / `window.showSaveFilePicker`), allows opening a project's `storymap.json` directly from disk, saving back to the same file with `Ctrl/Cmd+S`, and clicking **Reload from Disk** after an AI agent edits the file externally.
+   - Gracefully falls back to standard upload/download in Firefox/Safari.
+
+---
+
+## 5. User Interface & Interaction Design
+
+### Layout Overview
+- **Top Toolbar (sticky):**
+  - Editable Map Title + Story ID prefix indicator (e.g., `ST-###`).
+  - File controls: `New`, `Open JSON`, `Save / Download JSON` (plus `Reload` when a local file handle is active).
+  - `Personas` button (opens the Persona Manager to define, edit, color-code, or remove personas) + quick persona filter dropdown to highlight stories belonging to a specific persona.
+  - Unsaved changes dot + Undo / Redo buttons.
+  - Search box (matches story ID like `ST-004`, persona name/ID, title, or description — dims non-matching cards while keeping map structure visible).
+  - Validation status pill (hidden when clean; clickable warning badge if issues exist).
+- **2D Story Map Board (horizontally & vertically scrollable):**
+  - **Row 1 — Activities (sticky top):** Grouped headers spanning their contiguous Backbone Steps (with a subtle empty/ungrouped header above steps without an activity). Button to add an activity.
+  - **Row 2 — Backbone Steps (sticky top):** Distinct backbone cards ordered left-to-right (`STEP-01`, title, quick edit/add button). Button at the far right to add a new Step.
+  - **Rows 3..N — Release Swimlanes:** Each release starts with a sticky left-hand lane header (`REL-01`, title, collapse toggle, edit button) followed by one dropzone cell per Backbone Step.
+    - Each cell lists its story cards vertically plus a subtle `+ Add story` action.
+    - Button at the bottom to add a new Release Slice.
+  - **Orphan / Unassigned Drawer (conditional):** Only shown if a loaded file contains stories whose `stepId` or `releaseId` does not exist, allowing quick reassignment without losing data.
+
+### Story Card & Editing UX
+- **Story Card:**
+  - Prominent monospace ID badge (e.g., `ST-001`) with a quick click-to-copy button (copies `ST-001` to clipboard for pasting into agent chats).
+  - Compact persona chip(s) (e.g., `Freelancer`) styled with each persona's accent color when assigned.
+  - Clear title (2–3 lines max before clamping on the board).
+  - Small icon indicator if a longer description is present.
+- **Persona Manager:** Accessible from the toolbar to view all defined personas (`PER-01`, name, description, color swatch, and story count), add new personas, edit details, or delete a persona (with confirmation that cleans up its references on existing stories).
+- **Quick Add:** Pressing `+ Add story` in any `(Step, Release)` cell opens an inline input; pressing `Enter` immediately creates the story with the next sequential ID (automatically tagging the active persona filter if one is selected) and keeps focus ready for rapid brainstorming.
+- **Detail Side Drawer:** Clicking any story, step, release, or activity opens a clean slide-over panel to edit its title, description, placement (`activityId`, `stepId`, `releaseId`), assigned **personas** (multi-select chip picker from defined personas, plus a shortcut to define a new persona on the spot), or delete it (with confirmation if deleting a step/release that contains stories, offering to reassign or delete).
+- **Drag-and-Drop + Keyboard Accessibility:**
+  - Drag story cards within a cell to reprioritize, or across cells to change `stepId` and/or `releaseId`.
+  - Drag Backbone Steps horizontally to reorder the journey (keeping activity grouping coherent).
+  - Drag Release Slices vertically to reorder delivery priority.
+  - Keyboard fallback (move up/down/left/right buttons or shortcuts inside the detail drawer) for accessibility and precision.
+
+---
+
+## 6. Phased Implementation Plan
+
+### Phase 1: Project Scaffold, Schema & Domain Core
+**Goal:** Establish the Vite + TypeScript setup, canonical JSON Schema, and fully tested data layer.
+- Initialize `package.json`, `tsconfig.json`, `vite.config.ts`, and Vitest configuration.
+- Author `schemas/storymap.schema.json` and `examples/sample-storymap.json` (including sample persona definitions and story assignments).
+- Implement `src/model/types.ts`, `ids.ts`, `defaults.ts`, `validate.ts`, `serialize.ts`, and `operations.ts` (including persona CRUD, assigning/unassigning personas on stories, and cleaning up persona references on delete).
+- Write unit tests covering:
+  - Monotonic ID generation and prefix handling (including recovery after external agent edits).
+  - Validation of valid maps, malformed JSON, duplicate IDs, and dangling `stepId`/`releaseId`/`activityId`/`personaIds` references.
+  - Pure CRUD, reordering, persona assignment, and deletion behaviors.
+  - Deterministic round-trip serialization (import -> export produces clean, stable JSON).
+
+**Exit criteria:** `npm test` and `npm run build` pass with 0 runtime dependencies.
+
+### Phase 2: Read-Only Board & JSON Import/Export
+**Goal:** Load any valid (or partially valid) `storymap.json` and render the complete 2D story map cleanly.
+- Build `src/state/store.ts` (initial state + `localStorage` draft persistence) and `src/io/fileService.ts` (upload/download + window drag-and-drop import).
+- Build `src/ui/toolbar.ts`, `board.ts`, `card.ts`, and `validationBanner.ts`.
+- Render persona chips on story cards and support filtering/highlighting by persona or search query.
+- Style the sticky 2D grid (`src/styles/main.css`) so Activities span their Steps accurately, Backbone Steps stay visible while scrolling releases, and Release headers stay visible while scrolling horizontally.
+- Add click-to-copy on story ID badges (`ST-001`).
+
+**Exit criteria:** Can load `examples/sample-storymap.json`, inspect the full map and persona tags, filter/search stories by ID, persona, or text, and download an identical canonical JSON file.
+
+### Phase 3: Full Authoring, Editing & Drag-and-Drop
+**Goal:** Make the app a fast, complete single-user story mapping tool.
+- Implement inline quick-add for stories, steps, releases, and activities.
+- Build `src/ui/personaDrawer.ts` to create, edit, color-tag, and safely delete persona definitions.
+- Build `src/ui/editorDrawer.ts` for editing all entity properties, assigning personas to stories, map metadata (title, description, `storyIdPrefix`), and safe deletions (with story reassignment option when removing a step or release).
+- Implement `src/ui/dragDrop.ts` for moving stories across `(Step, Release)` cells and reordering stories, steps, and releases, plus keyboard-accessible move controls.
+- Wire undo/redo (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`) and `beforeunload` warning when there are unsaved changes.
+
+**Exit criteria:** Full map creation from scratch (including defining personas and attaching them to stories), reorganization via drag-and-drop, undo/redo, and round-trip JSON save/load work smoothly.
+
+### Phase 4: Agent Workflow Polish & Static Packaging
+**Goal:** Make collaborating with an AI agent on other projects' `storymap.json` files seamless.
+- Add progressive **File System Access API** support (`Open Local File`, `Save` in-place via `Ctrl/Cmd+S`, `Reload from Disk` to pull in changes made by an AI agent).
+- Add recovery UI for orphan stories, unresolved persona references, or duplicate IDs introduced by manual/agent edits.
+- Write `docs/AGENT_GUIDE.md` explaining the JSON structure, persona definitions, ID rules, and editing conventions for AI agents, and update `README.md` with setup, build, and usage instructions.
+- Verify static production build (`npm run build` -> `dist/`).
+
+**Exit criteria:** End-to-end workflow verified: create map in browser -> save `storymap.json` -> edit externally (simulating an agent adding/moving stories) -> reload in browser -> verify clean rendering, intact IDs, and minimal git diff on re-save.
+
+---
+
+## 7. Verification Strategy
+
+1. **Automated Unit Tests (`Vitest`):**
+   - Domain mutations, ID monotonicity, validation edge cases, and canonical JSON round-tripping.
+   - Schema conformance test verifying `examples/sample-storymap.json` and serialized outputs conform to `schemas/storymap.schema.json`.
+2. **Build Verification:**
+   - `tsc --noEmit` (strict type checking) and `vite build` confirming a clean, dependency-free static bundle in `dist/`.
+3. **Interactive Browser Verification:**
+   - Create a map from scratch, define personas, add activities/steps/releases/stories, assign personas to stories, filter by persona, drag-and-drop cards across cells, undo/redo, search by ID or persona, export JSON, reload page, and re-import.
+   - Simulate external agent edits (adding a story without `description`, adding a higher ID, introducing a bad `stepId` or unknown `personaId`) to verify graceful handling and recovery.
+
+---
+
+## 8. Out of Scope (v1) & Future Possibilities
+
+### Out of Scope for v1
+- Backend server, database, cloud sync, or user authentication.
+- Multi-user real-time collaboration or permissions.
+- External issue-tracker integrations (Jira, Linear, GitHub Issues).
+
+### Easy Future Extensions (without breaking the JSON schema)
+- Optional story fields (`status`, `tags`, `estimate`) via additive, backwards-compatible schema updates.
+- One-click "Copy Release / Story as Markdown" for pasting slices into discussions.
+- Lightweight companion CLI or Agent Skill for automated schema validation and querying across project repositories.
