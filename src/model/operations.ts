@@ -1,0 +1,903 @@
+import {
+  EXTRA_FIELDS,
+  type Activity,
+  type Persona,
+  type Release,
+  type Step,
+  type Story,
+  type StoryMap,
+} from './types';
+import {
+  allocateStoryId,
+  computeNextStoryNumber,
+  generateNextActivityId,
+  generateNextPersonaId,
+  generateNextReleaseId,
+  generateNextStepId,
+  normalizeStoryIdPrefix,
+} from './ids';
+import { pickNextPersonaColor } from './defaults';
+
+function clampIndex(index: number, length: number): number {
+  if (length <= 0) return 0;
+  return Math.max(0, Math.min(index, length - 1));
+}
+
+function reorderArray<T>(items: readonly T[], fromIndex: number, toIndex: number): T[] {
+  if (items.length <= 1) return [...items];
+  const from = clampIndex(fromIndex, items.length);
+  const to = clampIndex(toIndex, items.length);
+  if (from === to) return [...items];
+
+  const next = [...items];
+  const [moved] = next.splice(from, 1);
+  if (moved !== undefined) {
+    next.splice(to, 0, moved);
+  }
+  return next;
+}
+
+function cleanOptionalText(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function normalizePersonaIds(personaIds: readonly string[] | undefined): string[] | undefined {
+  if (!personaIds || personaIds.length === 0) return undefined;
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const rawId of personaIds) {
+    const id = rawId.trim();
+    if (id.length > 0 && !seen.has(id)) {
+      seen.add(id);
+      cleaned.push(id);
+    }
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function copyExtraFields<T extends { [EXTRA_FIELDS]?: Record<string, unknown> }>(
+  source: T,
+  target: T,
+): T {
+  const extras = source[EXTRA_FIELDS];
+  if (extras && Object.keys(extras).length > 0) {
+    target[EXTRA_FIELDS] = { ...extras };
+  }
+  return target;
+}
+
+// ---------------------------------------------------------------------------
+// Map Metadata
+// ---------------------------------------------------------------------------
+
+export interface UpdateMetaPatch {
+  title?: string;
+  description?: string | null;
+  storyIdPrefix?: string;
+}
+
+export function updateMeta(map: StoryMap, patch: UpdateMetaPatch): StoryMap {
+  const nextPrefix =
+    patch.storyIdPrefix !== undefined
+      ? normalizeStoryIdPrefix(patch.storyIdPrefix)
+      : map.meta.storyIdPrefix;
+
+  const nextStoryNumber = computeNextStoryNumber(
+    map.stories,
+    nextPrefix,
+    nextPrefix === map.meta.storyIdPrefix ? map.meta.nextStoryNumber : 1,
+  );
+
+  const nextMeta = copyExtraFields(map.meta, {
+    title: patch.title !== undefined ? patch.title.trim() || map.meta.title : map.meta.title,
+    storyIdPrefix: nextPrefix,
+    nextStoryNumber,
+  });
+
+  const nextDescription =
+    patch.description === null
+      ? undefined
+      : patch.description !== undefined
+        ? cleanOptionalText(patch.description)
+        : map.meta.description;
+  if (nextDescription !== undefined) {
+    nextMeta.description = nextDescription;
+  }
+
+  if (map.meta.updatedAt !== undefined) {
+    nextMeta.updatedAt = map.meta.updatedAt;
+  }
+
+  return copyExtraFields(map, {
+    ...map,
+    meta: nextMeta,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Personas
+// ---------------------------------------------------------------------------
+
+export interface AddPersonaInput {
+  id?: string;
+  name: string;
+  description?: string;
+  color?: string;
+}
+
+export function addPersona(
+  map: StoryMap,
+  input: AddPersonaInput,
+): { map: StoryMap; persona: Persona } {
+  const id = input.id?.trim() || generateNextPersonaId(map);
+  const persona: Persona = {
+    id,
+    name: input.name.trim(),
+  };
+
+  const description = cleanOptionalText(input.description);
+  if (description !== undefined) {
+    persona.description = description;
+  }
+
+  const color =
+    input.color === undefined
+      ? pickNextPersonaColor(map.personas)
+      : cleanOptionalText(input.color);
+  if (color !== undefined) {
+    persona.color = color;
+  }
+
+  return {
+    persona,
+    map: copyExtraFields(map, {
+      ...map,
+      personas: [...map.personas, persona],
+    }),
+  };
+}
+
+export interface UpdatePersonaPatch {
+  name?: string;
+  description?: string | null;
+  color?: string | null;
+}
+
+export function updatePersona(
+  map: StoryMap,
+  personaId: string,
+  patch: UpdatePersonaPatch,
+): StoryMap {
+  let changed = false;
+  const personas = map.personas.map((persona) => {
+    if (persona.id !== personaId) return persona;
+    changed = true;
+
+    const updated: Persona = copyExtraFields(persona, {
+      id: persona.id,
+      name: patch.name !== undefined ? patch.name.trim() || persona.name : persona.name,
+    });
+
+    const nextDescription =
+      patch.description === null
+        ? undefined
+        : patch.description !== undefined
+          ? cleanOptionalText(patch.description)
+          : persona.description;
+    if (nextDescription !== undefined) {
+      updated.description = nextDescription;
+    }
+
+    const nextColor =
+      patch.color === null
+        ? undefined
+        : patch.color !== undefined
+          ? cleanOptionalText(patch.color)
+          : persona.color;
+    if (nextColor !== undefined) {
+      updated.color = nextColor;
+    }
+
+    return updated;
+  });
+
+  if (!changed) return map;
+  return copyExtraFields(map, { ...map, personas });
+}
+
+export function reorderPersonas(map: StoryMap, fromIndex: number, toIndex: number): StoryMap {
+  return copyExtraFields(map, {
+    ...map,
+    personas: reorderArray(map.personas, fromIndex, toIndex),
+  });
+}
+
+/**
+ * Deletes a persona and removes any references to it from all stories.
+ */
+export function deletePersona(map: StoryMap, personaId: string): StoryMap {
+  const nextPersonas = map.personas.filter((p) => p.id !== personaId);
+  let storiesChanged = false;
+
+  const nextStories = map.stories.map((story) => {
+    if (!story.personaIds || !story.personaIds.includes(personaId)) {
+      return story;
+    }
+    storiesChanged = true;
+    const remaining = story.personaIds.filter((pid) => pid !== personaId);
+    const updated: Story = copyExtraFields(story, {
+      id: story.id,
+      stepId: story.stepId,
+      releaseId: story.releaseId,
+      title: story.title,
+    });
+    if (remaining.length > 0) {
+      updated.personaIds = remaining;
+    }
+    if (story.description !== undefined) {
+      updated.description = story.description;
+    }
+    return updated;
+  });
+
+  if (nextPersonas.length === map.personas.length && !storiesChanged) {
+    return map;
+  }
+
+  return copyExtraFields(map, {
+    ...map,
+    personas: nextPersonas,
+    stories: nextStories,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Activities
+// ---------------------------------------------------------------------------
+
+export interface AddActivityInput {
+  id?: string;
+  title: string;
+  description?: string;
+}
+
+export function addActivity(
+  map: StoryMap,
+  input: AddActivityInput,
+): { map: StoryMap; activity: Activity } {
+  const id = input.id?.trim() || generateNextActivityId(map);
+  const activity: Activity = {
+    id,
+    title: input.title.trim(),
+  };
+  const description = cleanOptionalText(input.description);
+  if (description !== undefined) {
+    activity.description = description;
+  }
+
+  return {
+    activity,
+    map: copyExtraFields(map, {
+      ...map,
+      activities: [...map.activities, activity],
+    }),
+  };
+}
+
+export interface UpdateActivityPatch {
+  title?: string;
+  description?: string | null;
+}
+
+export function updateActivity(
+  map: StoryMap,
+  activityId: string,
+  patch: UpdateActivityPatch,
+): StoryMap {
+  let changed = false;
+  const activities = map.activities.map((activity) => {
+    if (activity.id !== activityId) return activity;
+    changed = true;
+
+    const updated: Activity = copyExtraFields(activity, {
+      id: activity.id,
+      title: patch.title !== undefined ? patch.title.trim() || activity.title : activity.title,
+    });
+
+    const nextDescription =
+      patch.description === null
+        ? undefined
+        : patch.description !== undefined
+          ? cleanOptionalText(patch.description)
+          : activity.description;
+    if (nextDescription !== undefined) {
+      updated.description = nextDescription;
+    }
+
+    return updated;
+  });
+
+  if (!changed) return map;
+  return copyExtraFields(map, { ...map, activities });
+}
+
+export function reorderActivities(map: StoryMap, fromIndex: number, toIndex: number): StoryMap {
+  return copyExtraFields(map, {
+    ...map,
+    activities: reorderArray(map.activities, fromIndex, toIndex),
+  });
+}
+
+/**
+ * Deletes an activity and ungroups any backbone steps that referenced it.
+ */
+export function deleteActivity(map: StoryMap, activityId: string): StoryMap {
+  const nextActivities = map.activities.filter((a) => a.id !== activityId);
+  let stepsChanged = false;
+
+  const nextSteps = map.steps.map((step) => {
+    if (step.activityId !== activityId) return step;
+    stepsChanged = true;
+    const updated: Step = copyExtraFields(step, {
+      id: step.id,
+      title: step.title,
+    });
+    if (step.description !== undefined) {
+      updated.description = step.description;
+    }
+    return updated;
+  });
+
+  if (nextActivities.length === map.activities.length && !stepsChanged) {
+    return map;
+  }
+
+  return copyExtraFields(map, {
+    ...map,
+    activities: nextActivities,
+    steps: nextSteps,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Backbone Steps
+// ---------------------------------------------------------------------------
+
+export interface AddStepInput {
+  id?: string;
+  title: string;
+  description?: string;
+  activityId?: string;
+  insertAt?: number;
+}
+
+export function addStep(map: StoryMap, input: AddStepInput): { map: StoryMap; step: Step } {
+  const id = input.id?.trim() || generateNextStepId(map);
+  const step: Step = {
+    id,
+    title: input.title.trim(),
+  };
+
+  const activityId = cleanOptionalText(input.activityId);
+  if (activityId !== undefined) {
+    step.activityId = activityId;
+  }
+
+  const description = cleanOptionalText(input.description);
+  if (description !== undefined) {
+    step.description = description;
+  }
+
+  const nextSteps = [...map.steps];
+  if (input.insertAt !== undefined && input.insertAt >= 0 && input.insertAt <= nextSteps.length) {
+    nextSteps.splice(input.insertAt, 0, step);
+  } else {
+    nextSteps.push(step);
+  }
+
+  return {
+    step,
+    map: copyExtraFields(map, {
+      ...map,
+      steps: nextSteps,
+    }),
+  };
+}
+
+export interface UpdateStepPatch {
+  title?: string;
+  description?: string | null;
+  activityId?: string | null;
+}
+
+export function updateStep(map: StoryMap, stepId: string, patch: UpdateStepPatch): StoryMap {
+  let changed = false;
+  const steps = map.steps.map((step) => {
+    if (step.id !== stepId) return step;
+    changed = true;
+
+    const updated: Step = copyExtraFields(step, {
+      id: step.id,
+      title: patch.title !== undefined ? patch.title.trim() || step.title : step.title,
+    });
+
+    const nextActivityId =
+      patch.activityId === null
+        ? undefined
+        : patch.activityId !== undefined
+          ? cleanOptionalText(patch.activityId)
+          : step.activityId;
+    if (nextActivityId !== undefined) {
+      updated.activityId = nextActivityId;
+    }
+
+    const nextDescription =
+      patch.description === null
+        ? undefined
+        : patch.description !== undefined
+          ? cleanOptionalText(patch.description)
+          : step.description;
+    if (nextDescription !== undefined) {
+      updated.description = nextDescription;
+    }
+
+    return updated;
+  });
+
+  if (!changed) return map;
+  return copyExtraFields(map, { ...map, steps });
+}
+
+export function reorderSteps(map: StoryMap, fromIndex: number, toIndex: number): StoryMap {
+  return copyExtraFields(map, {
+    ...map,
+    steps: reorderArray(map.steps, fromIndex, toIndex),
+  });
+}
+
+export function moveStep(map: StoryMap, stepId: string, toIndex: number): StoryMap {
+  const fromIndex = map.steps.findIndex((step) => step.id === stepId);
+  if (fromIndex === -1) return map;
+  return reorderSteps(map, fromIndex, toIndex);
+}
+
+export interface DeleteStepOptions {
+  reassignToStepId?: string;
+}
+
+/**
+ * Deletes a backbone step. Stories in the deleted step are either reassigned
+ * to `reassignToStepId` or deleted alongside the step. Never decrements
+ * `meta.nextStoryNumber`.
+ */
+export function deleteStep(
+  map: StoryMap,
+  stepId: string,
+  options: DeleteStepOptions = {},
+): StoryMap {
+  const nextSteps = map.steps.filter((step) => step.id !== stepId);
+  if (nextSteps.length === map.steps.length) return map;
+
+  const targetStepId =
+    options.reassignToStepId &&
+    options.reassignToStepId !== stepId &&
+    nextSteps.some((step) => step.id === options.reassignToStepId)
+      ? options.reassignToStepId
+      : undefined;
+
+  const nextStories = targetStepId
+    ? map.stories.map((story) =>
+        story.stepId === stepId
+          ? copyExtraFields(story, { ...story, stepId: targetStepId })
+          : story,
+      )
+    : map.stories.filter((story) => story.stepId !== stepId);
+
+  return copyExtraFields(map, {
+    ...map,
+    steps: nextSteps,
+    stories: nextStories,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Releases
+// ---------------------------------------------------------------------------
+
+export interface AddReleaseInput {
+  id?: string;
+  title: string;
+  description?: string;
+  insertAt?: number;
+}
+
+export function addRelease(
+  map: StoryMap,
+  input: AddReleaseInput,
+): { map: StoryMap; release: Release } {
+  const id = input.id?.trim() || generateNextReleaseId(map);
+  const release: Release = {
+    id,
+    title: input.title.trim(),
+  };
+
+  const description = cleanOptionalText(input.description);
+  if (description !== undefined) {
+    release.description = description;
+  }
+
+  const nextReleases = [...map.releases];
+  if (
+    input.insertAt !== undefined &&
+    input.insertAt >= 0 &&
+    input.insertAt <= nextReleases.length
+  ) {
+    nextReleases.splice(input.insertAt, 0, release);
+  } else {
+    nextReleases.push(release);
+  }
+
+  return {
+    release,
+    map: copyExtraFields(map, {
+      ...map,
+      releases: nextReleases,
+    }),
+  };
+}
+
+export interface UpdateReleasePatch {
+  title?: string;
+  description?: string | null;
+}
+
+export function updateRelease(
+  map: StoryMap,
+  releaseId: string,
+  patch: UpdateReleasePatch,
+): StoryMap {
+  let changed = false;
+  const releases = map.releases.map((release) => {
+    if (release.id !== releaseId) return release;
+    changed = true;
+
+    const updated: Release = copyExtraFields(release, {
+      id: release.id,
+      title: patch.title !== undefined ? patch.title.trim() || release.title : release.title,
+    });
+
+    const nextDescription =
+      patch.description === null
+        ? undefined
+        : patch.description !== undefined
+          ? cleanOptionalText(patch.description)
+          : release.description;
+    if (nextDescription !== undefined) {
+      updated.description = nextDescription;
+    }
+
+    return updated;
+  });
+
+  if (!changed) return map;
+  return copyExtraFields(map, { ...map, releases });
+}
+
+export function reorderReleases(map: StoryMap, fromIndex: number, toIndex: number): StoryMap {
+  return copyExtraFields(map, {
+    ...map,
+    releases: reorderArray(map.releases, fromIndex, toIndex),
+  });
+}
+
+export function moveRelease(map: StoryMap, releaseId: string, toIndex: number): StoryMap {
+  const fromIndex = map.releases.findIndex((release) => release.id === releaseId);
+  if (fromIndex === -1) return map;
+  return reorderReleases(map, fromIndex, toIndex);
+}
+
+export interface DeleteReleaseOptions {
+  reassignToReleaseId?: string;
+}
+
+/**
+ * Deletes a release slice. Stories in the deleted release are either reassigned
+ * to `reassignToReleaseId` or deleted alongside the release. Never decrements
+ * `meta.nextStoryNumber`.
+ */
+export function deleteRelease(
+  map: StoryMap,
+  releaseId: string,
+  options: DeleteReleaseOptions = {},
+): StoryMap {
+  const nextReleases = map.releases.filter((release) => release.id !== releaseId);
+  if (nextReleases.length === map.releases.length) return map;
+
+  const targetReleaseId =
+    options.reassignToReleaseId &&
+    options.reassignToReleaseId !== releaseId &&
+    nextReleases.some((release) => release.id === options.reassignToReleaseId)
+      ? options.reassignToReleaseId
+      : undefined;
+
+  const nextStories = targetReleaseId
+    ? map.stories.map((story) =>
+        story.releaseId === releaseId
+          ? copyExtraFields(story, { ...story, releaseId: targetReleaseId })
+          : story,
+      )
+    : map.stories.filter((story) => story.releaseId !== releaseId);
+
+  return copyExtraFields(map, {
+    ...map,
+    releases: nextReleases,
+    stories: nextStories,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Stories
+// ---------------------------------------------------------------------------
+
+function insertStoryIntoCell(
+  stories: readonly Story[],
+  story: Story,
+  indexInCell?: number,
+): Story[] {
+  const cellIndices: number[] = [];
+  stories.forEach((existing, index) => {
+    if (existing.stepId === story.stepId && existing.releaseId === story.releaseId) {
+      cellIndices.push(index);
+    }
+  });
+
+  const next = [...stories];
+  if (cellIndices.length === 0) {
+    next.push(story);
+    return next;
+  }
+
+  if (indexInCell === undefined || indexInCell >= cellIndices.length) {
+    const lastCellIndex = cellIndices[cellIndices.length - 1]!;
+    next.splice(lastCellIndex + 1, 0, story);
+    return next;
+  }
+
+  const targetSlot = Math.max(0, indexInCell);
+  const insertGlobalIndex = cellIndices[targetSlot]!;
+  next.splice(insertGlobalIndex, 0, story);
+  return next;
+}
+
+export interface AddStoryInput {
+  id?: string;
+  stepId: string;
+  releaseId: string;
+  title: string;
+  description?: string;
+  personaIds?: string[];
+  insertAtInCell?: number;
+}
+
+export function addStory(map: StoryMap, input: AddStoryInput): { map: StoryMap; story: Story } {
+  let id: string;
+  let nextStoryNumber: number;
+
+  if (input.id?.trim()) {
+    id = input.id.trim();
+    nextStoryNumber = computeNextStoryNumber(
+      [...map.stories, { id }],
+      map.meta.storyIdPrefix,
+      map.meta.nextStoryNumber,
+    );
+  } else {
+    const allocated = allocateStoryId(map);
+    id = allocated.id;
+    nextStoryNumber = allocated.nextStoryNumber;
+  }
+
+  const story: Story = {
+    id,
+    stepId: input.stepId.trim(),
+    releaseId: input.releaseId.trim(),
+    title: input.title.trim(),
+  };
+
+  const personaIds = normalizePersonaIds(input.personaIds);
+  if (personaIds !== undefined) {
+    story.personaIds = personaIds;
+  }
+
+  const description = cleanOptionalText(input.description);
+  if (description !== undefined) {
+    story.description = description;
+  }
+
+  const nextStories = insertStoryIntoCell(map.stories, story, input.insertAtInCell);
+  const nextMeta = copyExtraFields(map.meta, {
+    ...map.meta,
+    nextStoryNumber,
+  });
+
+  return {
+    story,
+    map: copyExtraFields(map, {
+      ...map,
+      meta: nextMeta,
+      stories: nextStories,
+    }),
+  };
+}
+
+export interface UpdateStoryPatch {
+  id?: string;
+  title?: string;
+  description?: string | null;
+  stepId?: string;
+  releaseId?: string;
+  personaIds?: string[] | null;
+}
+
+export function updateStory(map: StoryMap, storyId: string, patch: UpdateStoryPatch): StoryMap {
+  let changed = false;
+  let idChanged = false;
+
+  const stories = map.stories.map((story) => {
+    if (story.id !== storyId) return story;
+    changed = true;
+
+    const nextId = patch.id !== undefined ? patch.id.trim() || story.id : story.id;
+    if (nextId !== story.id) {
+      idChanged = true;
+    }
+
+    const updated: Story = copyExtraFields(story, {
+      id: nextId,
+      stepId: patch.stepId !== undefined ? patch.stepId.trim() : story.stepId,
+      releaseId: patch.releaseId !== undefined ? patch.releaseId.trim() : story.releaseId,
+      title: patch.title !== undefined ? patch.title.trim() || story.title : story.title,
+    });
+
+    const nextPersonaIds =
+      patch.personaIds === null
+        ? undefined
+        : patch.personaIds !== undefined
+          ? normalizePersonaIds(patch.personaIds)
+          : story.personaIds
+            ? [...story.personaIds]
+            : undefined;
+    if (nextPersonaIds !== undefined) {
+      updated.personaIds = nextPersonaIds;
+    }
+
+    const nextDescription =
+      patch.description === null
+        ? undefined
+        : patch.description !== undefined
+          ? cleanOptionalText(patch.description)
+          : story.description;
+    if (nextDescription !== undefined) {
+      updated.description = nextDescription;
+    }
+
+    return updated;
+  });
+
+  if (!changed) return map;
+
+  const nextMeta = idChanged
+    ? copyExtraFields(map.meta, {
+        ...map.meta,
+        nextStoryNumber: computeNextStoryNumber(
+          stories,
+          map.meta.storyIdPrefix,
+          map.meta.nextStoryNumber,
+        ),
+      })
+    : map.meta;
+
+  return copyExtraFields(map, {
+    ...map,
+    meta: nextMeta,
+    stories,
+  });
+}
+
+export function setStoryPersonas(
+  map: StoryMap,
+  storyId: string,
+  personaIds: readonly string[],
+): StoryMap {
+  return updateStory(map, storyId, { personaIds: [...personaIds] });
+}
+
+export function assignPersonaToStory(map: StoryMap, storyId: string, personaId: string): StoryMap {
+  const story = map.stories.find((s) => s.id === storyId);
+  if (!story) return map;
+  const trimmed = personaId.trim();
+  if (!trimmed) return map;
+  if (story.personaIds?.includes(trimmed)) return map;
+  return setStoryPersonas(map, storyId, [...(story.personaIds ?? []), trimmed]);
+}
+
+export function unassignPersonaFromStory(
+  map: StoryMap,
+  storyId: string,
+  personaId: string,
+): StoryMap {
+  const story = map.stories.find((s) => s.id === storyId);
+  if (!story || !story.personaIds?.includes(personaId)) return map;
+  return setStoryPersonas(
+    map,
+    storyId,
+    story.personaIds.filter((pid) => pid !== personaId),
+  );
+}
+
+export interface MoveStoryTarget {
+  stepId: string;
+  releaseId: string;
+  indexInCell?: number;
+}
+
+/**
+ * Moves a story to a target (stepId, releaseId) cell and optional vertical index
+ * within that cell (or reorders within its current cell).
+ */
+export function moveStory(map: StoryMap, storyId: string, target: MoveStoryTarget): StoryMap {
+  const existing = map.stories.find((s) => s.id === storyId);
+  if (!existing) return map;
+
+  const remaining = map.stories.filter((s) => s.id !== storyId);
+  const moved: Story = copyExtraFields(existing, {
+    ...existing,
+    stepId: target.stepId.trim(),
+    releaseId: target.releaseId.trim(),
+  });
+  if (existing.personaIds) {
+    moved.personaIds = [...existing.personaIds];
+  }
+
+  const nextStories = insertStoryIntoCell(remaining, moved, target.indexInCell);
+  return copyExtraFields(map, {
+    ...map,
+    stories: nextStories,
+  });
+}
+
+/**
+ * Deletes a story without decrementing `meta.nextStoryNumber` so IDs are never reused.
+ */
+export function deleteStory(map: StoryMap, storyId: string): StoryMap {
+  const nextStories = map.stories.filter((s) => s.id !== storyId);
+  if (nextStories.length === map.stories.length) return map;
+  return copyExtraFields(map, {
+    ...map,
+    stories: nextStories,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Query Helpers
+// ---------------------------------------------------------------------------
+
+export function getStoriesInCell(map: StoryMap, stepId: string, releaseId: string): Story[] {
+  return map.stories.filter((story) => story.stepId === stepId && story.releaseId === releaseId);
+}
+
+export function getOrphanStories(map: StoryMap): Story[] {
+  const stepIds = new Set(map.steps.map((s) => s.id));
+  const releaseIds = new Set(map.releases.map((r) => r.id));
+  return map.stories.filter(
+    (story) => !stepIds.has(story.stepId) || !releaseIds.has(story.releaseId),
+  );
+}
+
+export function getStoryCountForPersona(map: StoryMap, personaId: string): number {
+  return map.stories.reduce(
+    (count, story) => (story.personaIds?.includes(personaId) ? count + 1 : count),
+    0,
+  );
+}

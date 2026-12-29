@@ -1,0 +1,165 @@
+{
+  "$schema": "../schemas/storymap.schema.json",
+  "schemaVersion": 1,
+  "meta": {
+    "title": "Invoice Tracker",
+    "description": "Personal tool for creating and tracking client invoices",
+    "storyIdPrefix": "INV",
+    "nextStoryNumber": 10,
+    "updatedAt": "2026-12-29T17:30:00Z"
+  },
+  "personas": [
+    {
+      "id": "PER-01",
+      "name": "Freelancer",
+      "description": "Solo business owner creating invoices and tracking payments",
+      "color": "#3b82f6"
+    },
+    {
+      "id": "PER-02",
+      "name": "Client",
+      "description": "Customer receiving and paying an invoice",
+      "color": "#10b981"
+    },
+    {
+      "id": "PER-03",
+      "name": "Accountant",
+      "description": "Bookkeeper reviewing revenue and tax-ready summaries",
+      "color": "#8b5cf6"
+    }
+  ],
+  "activities": [
+    {
+      "id": "ACT-01",
+      "title": "Client & Invoice Setup"
+    },
+    {
+      "id": "ACT-02",
+      "title": "Payment Tracking"
+    }
+  ],
+  "steps": [
+    {
+      "id": "STEP-01",
+      "activityId": "ACT-01",
+      "title": "Manage Clients"
+    },
+    {
+      "id": "STEP-02",
+      "activityId": "ACT-01",
+      "title": "Create Invoice"
+    },
+    {
+      "id": "STEP-03",
+      "activityId": "ACT-02",
+      "title": "Record Payment"
+    },
+    {
+      "id": "STEP-04",
+      "title": "Financial Reporting",
+      "description": "End-of-quarter and tax-time summaries"
+    }
+  ],
+  "releases": [
+    {
+      "id": "REL-01",
+      "title": "MVP",
+      "description": "Minimum usable workflow for a single freelancer"
+    },
+    {
+      "id": "REL-02",
+      "title": "Polish & Automation",
+      "description": "Time-saving automation and better client experience"
+    },
+    {
+      "id": "REL-03",
+      "title": "Future"
+    }
+  ],
+  "stories": [
+    {
+      "id": "INV-001",
+      "stepId": "STEP-01",
+      "releaseId": "REL-01",
+      "personaIds": [
+        "PER-01"
+      ],
+      "title": "Add and edit client contact details",
+      "description": "Store client name, email, and billing address."
+    },
+    {
+      "id": "INV-002",
+      "stepId": "STEP-01",
+      "releaseId": "REL-02",
+      "personaIds": [
+        "PER-01"
+      ],
+      "title": "Save default hourly rate and payment terms per client"
+    },
+    {
+      "id": "INV-003",
+      "stepId": "STEP-02",
+      "releaseId": "REL-01",
+      "personaIds": [
+        "PER-01",
+        "PER-02"
+      ],
+      "title": "Create line-item invoice and export PDF",
+      "description": "Support quantity, unit price, tax rate, and printable PDF layout."
+    },
+    {
+      "id": "INV-004",
+      "stepId": "STEP-02",
+      "releaseId": "REL-01",
+      "personaIds": [
+        "PER-01"
+      ],
+      "title": "Auto-number invoices sequentially"
+    },
+    {
+      "id": "INV-005",
+      "stepId": "STEP-02",
+      "releaseId": "REL-02",
+      "personaIds": [
+        "PER-01",
+        "PER-02"
+      ],
+      "title": "Schedule recurring monthly retainer invoices"
+    },
+    {
+      "id": "INV-006",
+      "stepId": "STEP-03",
+      "releaseId": "REL-01",
+      "personaIds": [
+        "PER-01"
+      ],
+      "title": "Mark invoice paid and flag overdue balances"
+    },
+    {
+      "id": "INV-007",
+      "stepId": "STEP-03",
+      "releaseId": "REL-02",
+      "personaIds": [
+        "PER-01",
+        "PER-02"
+      ],
+      "title": "Send automated overdue payment reminder email"
+    },
+    {
+      "id": "INV-008",
+      "stepId": "STEP-04",
+      "releaseId": "REL-02",
+      "personaIds": [
+        "PER-01",
+        "PER-03"
+      ],
+      "title": "Export quarterly revenue and tax CSV summary"
+    },
+    {
+      "id": "INV-009",
+      "stepId": "STEP-04",
+      "releaseId": "REL-03",
+      "title": "Multi-currency exchange rate conversion for reports"
+    }
+  ]
+}

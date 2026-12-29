@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storymapping.dev/schemas/storymap.schema.json",
+  "title": "StoryMap",
+  "description": "Schema for a 2D Jeff Patton-style Story Mapping JSON file with stable human-readable IDs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "meta", "steps", "releases", "stories"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional URI or relative path to this JSON Schema."
+    },
+    "schemaVersion": {
+      "const": 1,
+      "description": "Format version number. Currently 1."
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    },
+    "personas": {
+      "type": "array",
+      "description": "Optional ordered list of reusable user/actor definitions.",
+      "items": {
+        "$ref": "#/$defs/Persona"
+      }
+    },
+    "activities": {
+      "type": "array",
+      "description": "Optional ordered list of high-level user goals grouping backbone steps.",
+      "items": {
+        "$ref": "#/$defs/Activity"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "description": "Ordered left-to-right backbone steps representing the user journey.",
+      "items": {
+        "$ref": "#/$defs/Step"
+      }
+    },
+    "releases": {
+      "type": "array",
+      "description": "Ordered top-to-bottom horizontal release slices / milestones.",
+      "items": {
+        "$ref": "#/$defs/Release"
+      }
+    },
+    "stories": {
+      "type": "array",
+      "description": "User stories placed at Step x Release intersections. Relative array order determines top-to-bottom priority within each cell.",
+      "items": {
+        "$ref": "#/$defs/Story"
+      }
+    }
+  },
+  "$defs": {
+    "EntityId": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    },
+    "Meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "storyIdPrefix", "nextStoryNumber"],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Project or story map name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional high-level context or goals for the project."
+        },
+        "storyIdPrefix": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9]{0,11}$",
+          "description": "Prefix for generated story IDs (e.g., ST -> ST-001, INV -> INV-001)."
+        },
+        "nextStoryNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Monotonically increasing counter for the next generated story ID."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO-8601 UTC timestamp of the last save."
+        }
+      }
+    },
+    "Persona": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/EntityId",
+          "description": "Stable human-readable persona ID (e.g., PER-01)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Short display name for the persona (e.g., Freelancer)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional role, goals, and context for this persona."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$",
+          "description": "Optional hex accent color for visual badges on the board."
+        }
+      }
+    },
+    "Activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/EntityId",
+          "description": "Stable human-readable activity ID (e.g., ACT-01)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Activity name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional description of the activity."
+        }
+      }
+    },
+    "Step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/EntityId",
+          "description": "Stable human-readable backbone step ID (e.g., STEP-01)."
+        },
+        "activityId": {
+          "$ref": "#/$defs/EntityId",
+          "description": "Optional ID of the parent activity."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Backbone step title."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional description of the step."
+        }
+      }
+    },
+    "Release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/EntityId",
+          "description": "Stable human-readable release slice ID (e.g., REL-01)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Release slice title (e.g., MVP)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional goals or scope notes for the release."
+        }
+      }
+    },
+    "Story": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "stepId", "releaseId", "title"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/EntityId",
+          "description": "Stable, user-identifiable story ID (e.g., ST-001)."
+        },
+        "stepId": {
+          "$ref": "#/$defs/EntityId",
+          "description": "ID of the backbone step this story belongs to."
+        },
+        "releaseId": {
+          "$ref": "#/$defs/EntityId",
+          "description": "ID of the release slice this story belongs to."
+        },
+        "personaIds": {
+          "type": "array",
+          "description": "Optional list of persona IDs served by this story. Omitted when unassigned.",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/EntityId"
+          }
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Concise summary of the capability or user outcome."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional detail, notes, or acceptance criteria."
+        }
+      }
+    }
+  }
+}

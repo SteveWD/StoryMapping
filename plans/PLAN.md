@@ -294,47 +294,47 @@ StoryMapping/
 
 ## 6. Phased Implementation Plan
 
-### Phase 1: Project Scaffold, Schema & Domain Core
+### Phase 1: Project Scaffold, Schema & Domain Core (Complete)
 **Goal:** Establish the Vite + TypeScript setup, canonical JSON Schema, and fully tested data layer.
-- Initialize `package.json`, `tsconfig.json`, `vite.config.ts`, and Vitest configuration.
-- Author `schemas/storymap.schema.json` and `examples/sample-storymap.json` (including sample persona definitions and story assignments).
-- Implement `src/model/types.ts`, `ids.ts`, `defaults.ts`, `validate.ts`, `serialize.ts`, and `operations.ts` (including persona CRUD, assigning/unassigning personas on stories, and cleaning up persona references on delete).
-- Write unit tests covering:
-  - Monotonic ID generation and prefix handling (including recovery after external agent edits).
-  - Validation of valid maps, malformed JSON, duplicate IDs, and dangling `stepId`/`releaseId`/`activityId`/`personaIds` references.
-  - Pure CRUD, reordering, persona assignment, and deletion behaviors.
-  - Deterministic round-trip serialization (import -> export produces clean, stable JSON).
+- [x] Initialize `package.json`, `tsconfig.json`, `vite.config.ts`, and Vitest configuration.
+- [x] Author `schemas/storymap.schema.json` and `examples/sample-storymap.json` (including sample persona definitions and story assignments).
+- [x] Implement `src/model/types.ts`, `ids.ts`, `defaults.ts`, `validate.ts`, `serialize.ts`, and `operations.ts` (including persona CRUD, assigning/unassigning personas on stories, and cleaning up persona references on delete).
+- [x] Write unit tests covering:
+  - [x] Monotonic ID generation and prefix handling (including recovery after external agent edits).
+  - [x] Validation of valid maps, malformed JSON, duplicate IDs, and dangling `stepId`/`releaseId`/`activityId`/`personaIds` references.
+  - [x] Pure CRUD, reordering, persona assignment, and deletion behaviors.
+  - [x] Deterministic round-trip serialization (import -> export produces clean, stable JSON).
 
-**Exit criteria:** `npm test` and `npm run build` pass with 0 runtime dependencies.
+**Exit criteria:** [x] `npm test` and `npm run build` pass with 0 runtime dependencies.
 
-### Phase 2: Read-Only Board & JSON Import/Export
+### Phase 2: Read-Only Board & JSON Import/Export (Complete)
 **Goal:** Load any valid (or partially valid) `storymap.json` and render the complete 2D story map cleanly.
-- Build `src/state/store.ts` (initial state + `localStorage` draft persistence) and `src/io/fileService.ts` (upload/download + window drag-and-drop import).
-- Build `src/ui/toolbar.ts`, `board.ts`, `card.ts`, and `validationBanner.ts`.
-- Render persona chips on story cards and support filtering/highlighting by persona or search query.
-- Style the sticky 2D grid (`src/styles/main.css`) so Activities span their Steps accurately, Backbone Steps stay visible while scrolling releases, and Release headers stay visible while scrolling horizontally.
-- Add click-to-copy on story ID badges (`ST-001`).
+- [x] Build `src/state/store.ts` (initial state + `localStorage` draft persistence) and `src/io/fileService.ts` (upload/download + window drag-and-drop import).
+- [x] Build `src/ui/toolbar.ts`, `board.ts`, `card.ts`, and `validationBanner.ts`.
+- [x] Render persona chips on story cards and support filtering/highlighting by persona or search query.
+- [x] Style the sticky 2D grid (`src/styles/main.css`) so Activities span their Steps accurately, Backbone Steps stay visible while scrolling releases, and Release headers stay visible while scrolling horizontally.
+- [x] Add click-to-copy on story ID badges (`ST-001`).
 
-**Exit criteria:** Can load `examples/sample-storymap.json`, inspect the full map and persona tags, filter/search stories by ID, persona, or text, and download an identical canonical JSON file.
+**Exit criteria:** [x] Can load `examples/sample-storymap.json`, inspect the full map and persona tags, filter/search stories by ID, persona, or text, and download an identical canonical JSON file.
 
 ### Phase 3: Full Authoring, Editing & Drag-and-Drop
 **Goal:** Make the app a fast, complete single-user story mapping tool.
-- Implement inline quick-add for stories, steps, releases, and activities.
-- Build `src/ui/personaDrawer.ts` to create, edit, color-tag, and safely delete persona definitions.
-- Build `src/ui/editorDrawer.ts` for editing all entity properties, assigning personas to stories, map metadata (title, description, `storyIdPrefix`), and safe deletions (with story reassignment option when removing a step or release).
-- Implement `src/ui/dragDrop.ts` for moving stories across `(Step, Release)` cells and reordering stories, steps, and releases, plus keyboard-accessible move controls.
-- Wire undo/redo (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`) and `beforeunload` warning when there are unsaved changes.
+- [ ] Implement inline quick-add for stories, steps, releases, and activities.
+- [ ] Build `src/ui/personaDrawer.ts` to create, edit, color-tag, and safely delete persona definitions.
+- [ ] Build `src/ui/editorDrawer.ts` for editing all entity properties, assigning personas to stories, map metadata (title, description, `storyIdPrefix`), and safe deletions (with story reassignment option when removing a step or release).
+- [ ] Implement `src/ui/dragDrop.ts` for moving stories across `(Step, Release)` cells and reordering stories, steps, and releases, plus keyboard-accessible move controls.
+- [ ] Wire undo/redo (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`) and `beforeunload` warning when there are unsaved changes.
 
-**Exit criteria:** Full map creation from scratch (including defining personas and attaching them to stories), reorganization via drag-and-drop, undo/redo, and round-trip JSON save/load work smoothly.
+**Exit criteria:** [ ] Full map creation from scratch (including defining personas and attaching them to stories), reorganization via drag-and-drop, undo/redo, and round-trip JSON save/load work smoothly.
 
 ### Phase 4: Agent Workflow Polish & Static Packaging
 **Goal:** Make collaborating with an AI agent on other projects' `storymap.json` files seamless.
-- Add progressive **File System Access API** support (`Open Local File`, `Save` in-place via `Ctrl/Cmd+S`, `Reload from Disk` to pull in changes made by an AI agent).
-- Add recovery UI for orphan stories, unresolved persona references, or duplicate IDs introduced by manual/agent edits.
-- Write `docs/AGENT_GUIDE.md` explaining the JSON structure, persona definitions, ID rules, and editing conventions for AI agents, and update `README.md` with setup, build, and usage instructions.
-- Verify static production build (`npm run build` -> `dist/`).
+- [ ] Add progressive **File System Access API** support (`Open Local File`, `Save` in-place via `Ctrl/Cmd+S`, `Reload from Disk` to pull in changes made by an AI agent).
+- [ ] Add recovery UI for orphan stories, unresolved persona references, or duplicate IDs introduced by manual/agent edits.
+- [ ] Write `docs/AGENT_GUIDE.md` explaining the JSON structure, persona definitions, ID rules, and editing conventions for AI agents, and update `README.md` with setup, build, and usage instructions.
+- [ ] Verify static production build (`npm run build` -> `dist/`).
 
-**Exit criteria:** End-to-end workflow verified: create map in browser -> save `storymap.json` -> edit externally (simulating an agent adding/moving stories) -> reload in browser -> verify clean rendering, intact IDs, and minimal git diff on re-save.
+**Exit criteria:** [ ] End-to-end workflow verified: create map in browser -> save `storymap.json` -> edit externally (simulating an agent adding/moving stories) -> reload in browser -> verify clean rendering, intact IDs, and minimal git diff on re-save.
 
 ---
 

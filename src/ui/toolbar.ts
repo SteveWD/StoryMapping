@@ -1,0 +1,286 @@
+import { getStoryCountForPersona } from '../model/operations';
+import {
+  hasActiveFilters,
+  storyMatchesFilters,
+  UNASSIGNED_PERSONA_FILTER,
+  type AppState,
+} from '../state/store';
+
+export interface ToolbarActions {
+  onNewMap: () => void;
+  onOpenFile: () => void;
+  onLoadSample: () => void;
+  onDownloadFile: () => void;
+  onSearchChange: (query: string) => void;
+  onPersonaFilterChange: (personaId: string | null) => void;
+  onToggleValidationBanner: () => void;
+  onToggleTheme: () => void;
+}
+
+export interface ToolbarController {
+  element: HTMLElement;
+  update: (state: AppState) => void;
+  focusSearch: () => void;
+}
+
+function createIconSvg(pathD: string, viewBox = '0 0 24 24'): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', viewBox);
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', pathD);
+  svg.appendChild(path);
+  return svg;
+}
+
+const SUN_ICON_PATH =
+  'M12 3v2m0 14v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M3 12h2m14 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8z';
+const MOON_ICON_PATH = 'M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z';
+const SEARCH_ICON_PATH = 'M21 21l-4.35-4.35M11 19a8 8 0 1 0 0-16a8 8 0 0 0 0 16z';
+
+export function createToolbar(actions: ToolbarActions): ToolbarController {
+  const header = document.createElement('header');
+  header.className = 'toolbar';
+
+  // Left: Title & identity
+  const leftGroup = document.createElement('div');
+  leftGroup.className = 'toolbar-group toolbar-brand';
+
+  const titleWrap = document.createElement('div');
+  titleWrap.className = 'toolbar-title-wrap';
+
+  const titleEl = document.createElement('h1');
+  titleEl.className = 'toolbar-title';
+
+  const prefixBadge = document.createElement('span');
+  prefixBadge.className = 'prefix-pill';
+  prefixBadge.title = 'Story ID prefix';
+
+  const dirtyDot = document.createElement('span');
+  dirtyDot.className = 'dirty-dot';
+  dirtyDot.title = 'Unsaved changes';
+  dirtyDot.setAttribute('aria-label', 'Unsaved changes');
+
+  const fileNameEl = document.createElement('span');
+  fileNameEl.className = 'toolbar-filename';
+
+  titleWrap.append(titleEl, prefixBadge, dirtyDot, fileNameEl);
+  leftGroup.append(titleWrap);
+
+  // Center: File buttons
+  const fileGroup = document.createElement('div');
+  fileGroup.className = 'toolbar-group toolbar-actions';
+
+  const newBtn = document.createElement('button');
+  newBtn.type = 'button';
+  newBtn.className = 'btn btn-ghost';
+  newBtn.textContent = 'New';
+  newBtn.title = 'Start a fresh empty story map';
+  newBtn.addEventListener('click', actions.onNewMap);
+
+  const openBtn = document.createElement('button');
+  openBtn.type = 'button';
+  openBtn.className = 'btn btn-secondary';
+  openBtn.textContent = 'Open JSON';
+  openBtn.title = 'Open a local .json story map file (or drag & drop anywhere)';
+  openBtn.addEventListener('click', actions.onOpenFile);
+
+  const sampleBtn = document.createElement('button');
+  sampleBtn.type = 'button';
+  sampleBtn.className = 'btn btn-ghost';
+  sampleBtn.textContent = 'Sample';
+  sampleBtn.title = 'Load the bundled Invoice Tracker sample map';
+  sampleBtn.addEventListener('click', actions.onLoadSample);
+
+  const downloadBtn = document.createElement('button');
+  downloadBtn.type = 'button';
+  downloadBtn.className = 'btn btn-primary';
+  downloadBtn.textContent = 'Download JSON';
+  downloadBtn.title = 'Export canonical JSON file (Ctrl/Cmd+S)';
+  downloadBtn.addEventListener('click', actions.onDownloadFile);
+
+  fileGroup.append(newBtn, openBtn, sampleBtn, downloadBtn);
+
+  // Right: Persona filter, Search, Validation pill, Theme toggle
+  const rightGroup = document.createElement('div');
+  rightGroup.className = 'toolbar-group toolbar-controls';
+
+  const personaSelectWrap = document.createElement('label');
+  personaSelectWrap.className = 'persona-filter-wrap';
+  personaSelectWrap.setAttribute('aria-label', 'Filter by persona');
+
+  const personaSelect = document.createElement('select');
+  personaSelect.className = 'select-input';
+  personaSelect.title = 'Highlight stories by persona';
+  personaSelect.addEventListener('change', () => {
+    const val = personaSelect.value;
+    actions.onPersonaFilterChange(val === '' ? null : val);
+  });
+  personaSelectWrap.append(personaSelect);
+
+  const searchWrap = document.createElement('div');
+  searchWrap.className = 'search-wrap';
+
+  const searchIcon = createIconSvg(SEARCH_ICON_PATH);
+  searchIcon.classList.add('search-icon');
+
+  const searchInput = document.createElement('input');
+  searchInput.type = 'search';
+  searchInput.className = 'search-input';
+  searchInput.placeholder = 'Search ID, persona, title…';
+  searchInput.setAttribute('aria-label', 'Search stories by ID, persona, title, or description');
+  searchInput.addEventListener('input', () => {
+    actions.onSearchChange(searchInput.value);
+  });
+
+  const clearSearchBtn = document.createElement('button');
+  clearSearchBtn.type = 'button';
+  clearSearchBtn.className = 'search-clear-btn';
+  clearSearchBtn.textContent = '×';
+  clearSearchBtn.title = 'Clear search and filters';
+  clearSearchBtn.setAttribute('aria-label', 'Clear search');
+  clearSearchBtn.addEventListener('click', () => {
+    actions.onSearchChange('');
+    searchInput.focus();
+  });
+
+  searchWrap.append(searchIcon, searchInput, clearSearchBtn);
+
+  const matchCountPill = document.createElement('span');
+  matchCountPill.className = 'match-count-pill';
+
+  const validationBtn = document.createElement('button');
+  validationBtn.type = 'button';
+  validationBtn.className = 'validation-pill';
+  validationBtn.addEventListener('click', actions.onToggleValidationBanner);
+
+  const themeBtn = document.createElement('button');
+  themeBtn.type = 'button';
+  themeBtn.className = 'btn btn-icon theme-toggle-btn';
+  themeBtn.addEventListener('click', actions.onToggleTheme);
+
+  rightGroup.append(
+    personaSelectWrap,
+    searchWrap,
+    matchCountPill,
+    validationBtn,
+    themeBtn,
+  );
+
+  header.append(leftGroup, fileGroup, rightGroup);
+
+  let lastPersonaSignature = '';
+
+  function update(state: AppState): void {
+    const { map } = state;
+    titleEl.textContent = map.meta.title;
+    titleEl.title = map.meta.description || map.meta.title;
+    prefixBadge.textContent = `${map.meta.storyIdPrefix}-###`;
+    dirtyDot.hidden = !state.dirty;
+
+    if (state.fileName) {
+      fileNameEl.textContent = state.fileName;
+      fileNameEl.hidden = false;
+    } else {
+      fileNameEl.textContent = '';
+      fileNameEl.hidden = true;
+    }
+
+    // Update persona filter options only when personas or counts change
+    const personaSignature = [
+      map.personas.map((p) => `${p.id}:${p.name}:${getStoryCountForPersona(map, p.id)}`).join('|'),
+      map.stories.filter((s) => !s.personaIds || s.personaIds.length === 0).length,
+    ].join('::');
+
+    if (personaSignature !== lastPersonaSignature) {
+      lastPersonaSignature = personaSignature;
+      personaSelect.replaceChildren();
+
+      const allOption = document.createElement('option');
+      allOption.value = '';
+      allOption.textContent = `All Personas (${map.stories.length})`;
+      personaSelect.append(allOption);
+
+      for (const persona of map.personas) {
+        const option = document.createElement('option');
+        option.value = persona.id;
+        const count = getStoryCountForPersona(map, persona.id);
+        option.textContent = `${persona.name} (${count})`;
+        personaSelect.append(option);
+      }
+
+      const unassignedCount = map.stories.filter(
+        (s) => !s.personaIds || s.personaIds.length === 0,
+      ).length;
+      if (map.personas.length > 0 || unassignedCount > 0) {
+        const unassignedOption = document.createElement('option');
+        unassignedOption.value = UNASSIGNED_PERSONA_FILTER;
+        unassignedOption.textContent = `Unassigned (${unassignedCount})`;
+        personaSelect.append(unassignedOption);
+      }
+    }
+
+    const desiredPersonaValue = state.personaFilterId ?? '';
+    if (personaSelect.value !== desiredPersonaValue) {
+      personaSelect.value = desiredPersonaValue;
+    }
+    personaSelect.classList.toggle('filter-active', state.personaFilterId !== null);
+
+    // Sync search input without clobbering active cursor
+    if (searchInput.value !== state.searchQuery) {
+      searchInput.value = state.searchQuery;
+    }
+    clearSearchBtn.hidden = state.searchQuery.length === 0;
+
+    // Filter match count pill
+    const filtersActive = hasActiveFilters(state);
+    if (filtersActive) {
+      const personasById = new Map(map.personas.map((p) => [p.id, p]));
+      const matchCount = map.stories.filter((story) =>
+        storyMatchesFilters(story, personasById, state.personaFilterId, state.searchQuery),
+      ).length;
+      matchCountPill.textContent = `${matchCount} / ${map.stories.length} shown`;
+      matchCountPill.hidden = false;
+    } else {
+      matchCountPill.hidden = true;
+    }
+
+    // Validation status pill
+    const issueCount = state.validation.issues.length;
+    if (issueCount > 0) {
+      const hasErrors = state.validation.errors.length > 0;
+      validationBtn.hidden = false;
+      validationBtn.classList.toggle('validation-pill-error', hasErrors);
+      validationBtn.setAttribute('aria-expanded', String(state.validationBannerOpen));
+      validationBtn.textContent = `⚠ ${issueCount} ${issueCount === 1 ? 'issue' : 'issues'}`;
+      validationBtn.title = 'Toggle validation issues panel';
+    } else {
+      validationBtn.hidden = true;
+    }
+
+    // Theme toggle button
+    const isDark = state.resolvedTheme === 'dark';
+    const nextModeLabel = isDark ? 'Switch to light theme' : 'Switch to dark theme';
+    const sourceLabel = state.themePreference === 'system' ? ' (System)' : '';
+    themeBtn.title = `${nextModeLabel} — Current: ${isDark ? 'Dark' : 'Light'}${sourceLabel}`;
+    themeBtn.setAttribute('aria-label', nextModeLabel);
+    themeBtn.replaceChildren(createIconSvg(isDark ? SUN_ICON_PATH : MOON_ICON_PATH));
+  }
+
+  return {
+    element: header,
+    update,
+    focusSearch: () => {
+      searchInput.focus();
+      searchInput.select();
+    },
+  };
+}
