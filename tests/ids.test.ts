@@ -9,6 +9,7 @@ import {
   generateNextPersonaId,
   generateNextReleaseId,
   generateNextStepId,
+  isEntityIdInUse,
   isValidEntityId,
   isValidStoryIdPrefix,
   normalizeStoryIdPrefix,
@@ -115,5 +116,25 @@ describe('ids', () => {
     expect(generateNextStepId(map)).toBe('STEP-02');
     expect(generateNextReleaseId(map)).toBe('REL-10');
     expect(generateNextEntityId('CUSTOM', ['CUSTOM-01', 'CUSTOM-02'])).toBe('CUSTOM-03');
+  });
+
+  it('checks entity ID conflicts case-insensitively across all collections', () => {
+    const map = createEmptyStoryMap();
+    map.personas = [{ id: 'PER-01', name: 'Admin' }];
+    map.activities = [{ id: 'ACT-01', title: 'Setup' }];
+    map.steps = [{ id: 'STEP-01', title: 'Start' }];
+    map.releases = [{ id: 'REL-01', title: 'MVP' }];
+    map.stories = [{ id: 'ST-001', stepId: 'STEP-01', releaseId: 'REL-01', title: 'One' }];
+
+    expect(isEntityIdInUse(map, 'per-01')).toBe(true);
+    expect(isEntityIdInUse(map, 'ACT-01')).toBe(true);
+    expect(isEntityIdInUse(map, 'step-01')).toBe(true);
+    expect(isEntityIdInUse(map, 'rel-01')).toBe(true);
+    expect(isEntityIdInUse(map, 'st-001')).toBe(true);
+    expect(isEntityIdInUse(map, 'ST-002')).toBe(false);
+
+    // Excluding the entity itself allows keeping its own ID while still rejecting collisions with others
+    expect(isEntityIdInUse(map, 'ST-001', { kind: 'story', id: 'ST-001' })).toBe(false);
+    expect(isEntityIdInUse(map, 'STEP-01', { kind: 'story', id: 'ST-001' })).toBe(true);
   });
 });

@@ -264,6 +264,7 @@ export function renderPersonaDrawer(map: StoryMap, actions: PersonaDrawerActions
       upBtn.className = 'btn btn-ghost btn-sm';
       upBtn.textContent = '↑';
       upBtn.title = 'Move persona up';
+      upBtn.setAttribute('aria-label', `Move ${persona.name} up`);
       upBtn.disabled = index === 0;
       upBtn.addEventListener('click', () => actions.onReorderPersonas(index, index - 1));
 
@@ -272,6 +273,7 @@ export function renderPersonaDrawer(map: StoryMap, actions: PersonaDrawerActions
       downBtn.className = 'btn btn-ghost btn-sm';
       downBtn.textContent = '↓';
       downBtn.title = 'Move persona down';
+      downBtn.setAttribute('aria-label', `Move ${persona.name} down`);
       downBtn.disabled = index === map.personas.length - 1;
       downBtn.addEventListener('click', () => actions.onReorderPersonas(index, index + 1));
 

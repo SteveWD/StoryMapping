@@ -1,3 +1,6 @@
+import type { StoryMap } from '../model/types';
+import { getStoriesInCell } from '../model/operations';
+
 const DRAG_MIME_TYPE = 'application/x-storymapping-drag';
 
 export type DragPayload =
@@ -52,6 +55,35 @@ export function computeReorderTargetIndex(
   const rawIndex = position === 'before' ? targetIdx : targetIdx + 1;
   const clamped = Math.max(0, Math.min(rawIndex, itemIds.length - 1));
   return clamped === fromIdx ? null : clamped;
+}
+
+/**
+ * Returns true if moving `storyId` to `(stepId, releaseId, indexInCell)` would
+ * leave the story in the exact same cell and cell-local position.
+ */
+export function isStoryMoveNoOp(
+  map: StoryMap,
+  storyId: string,
+  stepId: string,
+  releaseId: string,
+  indexInCell?: number,
+): boolean {
+  const existing = map.stories.find((s) => s.id === storyId);
+  if (!existing) return true;
+  if (existing.stepId !== stepId || existing.releaseId !== releaseId) {
+    return false;
+  }
+
+  const cellIds = getStoriesInCell(map, stepId, releaseId).map((s) => s.id);
+  const currentIdx = cellIds.indexOf(storyId);
+  if (currentIdx === -1) return false;
+
+  const targetIdx =
+    indexInCell === undefined
+      ? cellIds.length - 1
+      : Math.max(0, Math.min(indexInCell, cellIds.length - 1));
+
+  return currentIdx === targetIdx;
 }
 
 function parsePayload(event: DragEvent): DragPayload | null {
@@ -181,7 +213,9 @@ export function createDragDropManager(callbacks: DragDropCallbacks): DragDropMan
       cell?.classList.add('drop-cell-active');
     });
 
-    cardEl.addEventListener('dragleave', () => {
+    cardEl.addEventListener('dragleave', (event) => {
+      const related = event.relatedTarget as Node | null;
+      if (related && cardEl.contains(related)) return;
       cardEl.classList.remove('drop-before', 'drop-after');
     });
 

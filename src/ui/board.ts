@@ -148,6 +148,58 @@ export function renderBoardScroller(
   const scroller = document.createElement('div');
   scroller.className = 'board-scroller';
 
+  // Surface unassigned activities (0 steps currently assigned) so they stay discoverable & editable
+  const assignedActivityIds = new Set(
+    map.steps.map((s) => s.activityId).filter((id): id is string => Boolean(id)),
+  );
+  const unassignedActivities = map.activities.filter((a) => !assignedActivityIds.has(a.id));
+  if (unassignedActivities.length > 0) {
+    const bar = document.createElement('div');
+    bar.className = 'unassigned-activities-bar';
+
+    const label = document.createElement('span');
+    label.className = 'unassigned-activities-label';
+    label.textContent = 'Unassigned activities:';
+    bar.append(label);
+
+    const pills = document.createElement('div');
+    pills.className = 'unassigned-activities-list';
+
+    for (const activity of unassignedActivities) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'unassigned-activity-pill';
+      if (state.selectedEntity?.kind === 'activity' && state.selectedEntity.id === activity.id) {
+        btn.classList.add('entity-selected');
+      }
+      btn.title = activity.description
+        ? `${activity.title} — ${activity.description} (Click to edit or delete)`
+        : `${activity.title} — 0 steps assigned (Click to edit or delete)`;
+      btn.addEventListener('click', () => actions.onSelectEntity('activity', activity.id));
+
+      const idEl = document.createElement('code');
+      idEl.className = 'entity-id-badge';
+      idEl.textContent = activity.id;
+
+      const nameEl = document.createElement('span');
+      nameEl.textContent = activity.title;
+
+      const zeroPill = document.createElement('span');
+      zeroPill.className = 'count-pill';
+      zeroPill.textContent = '0 steps';
+
+      btn.append(idEl, nameEl, zeroPill);
+      pills.append(btn);
+    }
+
+    const hint = document.createElement('span');
+    hint.className = 'unassigned-activities-hint';
+    hint.textContent = 'Click a step header to assign it to an activity.';
+
+    bar.append(pills, hint);
+    scroller.append(bar);
+  }
+
   if (map.steps.length === 0 || map.releases.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'board-empty-state';
@@ -277,7 +329,7 @@ export function renderBoardScroller(
       if (state.quickAdd?.kind === 'activity') {
         addActivityCell.append(
           createInlineQuickAddForm({
-            placeholder: 'Activity title…',
+            placeholder: 'Activity…',
             onSubmit: (title) => actions.onQuickAddActivity(title),
             onCancel: () => actions.onSetQuickAdd(null),
           }),

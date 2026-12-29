@@ -35,9 +35,9 @@ import {
 import { createToolbar } from './ui/toolbar';
 import { renderValidationBanners } from './ui/validationBanner';
 import { copyTextToClipboard } from './ui/card';
-import { createDragDropManager } from './ui/dragDrop';
+import { createDragDropManager, isStoryMoveNoOp } from './ui/dragDrop';
 import { renderBoardScroller } from './ui/board';
-import { renderEditorDrawer } from './ui/editorDrawer';
+import { renderEditorDrawer, type EditorDrawerHandle } from './ui/editorDrawer';
 import { renderPersonaDrawer } from './ui/personaDrawer';
 
 function loadInitialSample() {
@@ -99,7 +99,37 @@ function bootstrap(): void {
   toastEl.setAttribute('aria-live', 'polite');
   toastEl.hidden = true;
 
+  let activeEditorHandle: EditorDrawerHandle | null = null;
+  let pointerDown = false;
+
+  window.addEventListener(
+    'pointerdown',
+    () => {
+      pointerDown = true;
+    },
+    true,
+  );
+  window.addEventListener(
+    'pointerup',
+    () => {
+      pointerDown = false;
+    },
+    true,
+  );
+  window.addEventListener(
+    'pointercancel',
+    () => {
+      pointerDown = false;
+    },
+    true,
+  );
+
+  function flushActiveEditor(): void {
+    activeEditorHandle?.flushPendingEdits();
+  }
+
   function confirmDiscardIfDirty(actionDescription: string): boolean {
+    flushActiveEditor();
     if (!store.getState().dirty) return true;
     return window.confirm(`You have unsaved changes. ${actionDescription} anyway?`);
   }
@@ -127,6 +157,7 @@ function bootstrap(): void {
   }
 
   async function handleOpenFile(): Promise<void> {
+    if (!confirmDiscardIfDirty('Open another file')) return;
     try {
       const file = await openJsonFileViaPicker();
       if (!file) return;
@@ -151,6 +182,7 @@ function bootstrap(): void {
   }
 
   function handleDownloadFile(): void {
+    flushActiveEditor();
     const state = store.getState();
     const { fileName, updatedAt } = downloadStoryMapJson(state.map, {
       preferredFileName: state.fileName,
@@ -179,7 +211,11 @@ function bootstrap(): void {
 
   const dragDrop = createDragDropManager({
     onMoveStory: (storyId, stepId, releaseId, indexInCell) => {
-      const nextMap = moveStory(store.getState().map, storyId, {
+      const currentMap = store.getState().map;
+      if (isStoryMoveNoOp(currentMap, storyId, stepId, releaseId, indexInCell)) {
+        return;
+      }
+      const nextMap = moveStory(currentMap, storyId, {
         stepId,
         releaseId,
         indexInCell,
@@ -198,6 +234,7 @@ function bootstrap(): void {
 
   const toolbar = createToolbar({
     onEditMeta: () => {
+      flushActiveEditor();
       const current = store.getState().selectedEntity;
       if (current?.kind === 'meta') {
         store.selectEntity(null);
@@ -216,6 +253,7 @@ function bootstrap(): void {
     onLoadSample: handleLoadSample,
     onDownloadFile: handleDownloadFile,
     onTogglePersonaDrawer: () => {
+      flushActiveEditor();
       store.setPersonaDrawerOpen(!store.getState().personaDrawerOpen);
     },
     onUndo: handleUndo,
@@ -298,6 +336,7 @@ function bootstrap(): void {
         state,
         {
           onSelectEntity: (kind, id) => {
+            flushActiveEditor();
             const current = store.getState().selectedEntity;
             if (current && current.kind !== 'meta' && current.kind === kind && current.id === id) {
               store.selectEntity(null);
@@ -341,6 +380,7 @@ function bootstrap(): void {
             const { map: nextMap, activity } = addActivity(store.getState().map, { title });
             store.commitMap(nextMap);
             store.setQuickAdd(null);
+            store.selectEntity({ kind: 'activity', id: activity.id });
             store.showToast(`Added activity ${activity.id}`);
           },
           onOpenFile: () => {
@@ -359,6 +399,7 @@ function bootstrap(): void {
     // Side drawer (Persona Manager or Entity/Meta Editor)
     if (drawerNeedsRender(previous, state)) {
       if (state.personaDrawerOpen) {
+        activeEditorHandle = null;
         const personaDrawer = renderPersonaDrawer(state.map, {
           onClose: () => store.setPersonaDrawerOpen(false),
           onAddPersona: (input) => {
@@ -380,7 +421,8 @@ function bootstrap(): void {
         });
         drawerSlot.replaceChildren(personaDrawer);
       } else if (state.selectedEntity) {
-        const editorDrawer = renderEditorDrawer(state.map, state.selectedEntity, {
+        const editorHandle = renderEditorDrawer(state.map, state.selectedEntity, {
+          isPointerDown: () => pointerDown,
           onClose: () => store.selectEntity(null),
           onCopyStoryId: (storyId) => {
             void handleCopyStoryId(storyId);
@@ -399,8 +441,12 @@ function bootstrap(): void {
             }
           },
           onMoveStory: (storyId, stepId, releaseId, indexInCell) => {
+            const currentMap = store.getState().map;
+            if (isStoryMoveNoOp(currentMap, storyId, stepId, releaseId, indexInCell)) {
+              return;
+            }
             store.commitMap(
-              moveStory(store.getState().map, storyId, { stepId, releaseId, indexInCell }),
+              moveStory(currentMap, storyId, { stepId, releaseId, indexInCell }),
             );
           },
           onDeleteStory: (storyId) => {
@@ -446,12 +492,14 @@ function bootstrap(): void {
             store.showToast(`Deleted activity ${activityId}`);
           },
         });
-        if (editorDrawer) {
-          drawerSlot.replaceChildren(editorDrawer);
+        activeEditorHandle = editorHandle;
+        if (editorHandle) {
+          drawerSlot.replaceChildren(editorHandle.element);
         } else {
           drawerSlot.replaceChildren();
         }
       } else {
+        activeEditorHandle = null;
         drawerSlot.replaceChildren();
       }
     }
@@ -472,9 +520,13 @@ function bootstrap(): void {
   store.subscribe(render);
   render(store.getState());
 
-  // Flush any pending debounced draft saves & warn before unloading unsaved work
-  window.addEventListener('pagehide', () => store.flushPendingDraft());
+  // Flush any pending editor edits & debounced draft saves; warn before unloading unsaved work
+  window.addEventListener('pagehide', () => {
+    flushActiveEditor();
+    store.flushPendingDraft();
+  });
   window.addEventListener('beforeunload', (event) => {
+    flushActiveEditor();
     store.flushPendingDraft();
     if (store.getState().dirty) {
       event.preventDefault();
@@ -488,6 +540,7 @@ function bootstrap(): void {
       dropOverlay.hidden = !active;
     },
     onFileRead: (file) => {
+      if (!confirmDiscardIfDirty(`Open "${file.name}"`)) return;
       loadJsonContent(file.name, file.content);
     },
     onError: (message) => {
@@ -548,6 +601,7 @@ function bootstrap(): void {
       } else if (current.personaDrawerOpen) {
         store.setPersonaDrawerOpen(false);
       } else if (current.selectedEntity) {
+        flushActiveEditor();
         store.selectEntity(null);
       }
     }

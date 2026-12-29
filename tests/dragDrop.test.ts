@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultStoryMap } from '../src/model/defaults';
 import { addStory, getStoriesInCell, moveRelease, moveStep, moveStory } from '../src/model/operations';
-import { computeReorderTargetIndex, computeStoryDropIndex } from '../src/ui/dragDrop';
+import { computeReorderTargetIndex, computeStoryDropIndex, isStoryMoveNoOp } from '../src/ui/dragDrop';
 
 describe('dragDrop index helpers', () => {
   it('computes accurate intra-cell and cross-cell story drop indices with moveStory()', () => {
@@ -76,5 +76,25 @@ describe('dragDrop index helpers', () => {
     expect(relIdx).toBe(1);
     map = moveRelease(map, 'REL-01', relIdx!);
     expect(map.releases.map((r) => r.id)).toEqual(['REL-02', 'REL-01']);
+  });
+
+  it('detects no-op story drops accurately', () => {
+    let map = createDefaultStoryMap();
+    map = addStory(map, { stepId: 'STEP-01', releaseId: 'REL-01', title: 'A' }).map; // ST-001
+    map = addStory(map, { stepId: 'STEP-01', releaseId: 'REL-01', title: 'B' }).map; // ST-002
+    map = addStory(map, { stepId: 'STEP-01', releaseId: 'REL-01', title: 'C' }).map; // ST-003
+
+    // Dropping ST-001 before ST-002 keeps index 0 -> no-op
+    const sameIdx = computeStoryDropIndex(['ST-001', 'ST-002', 'ST-003'], 'ST-001', 'ST-002', 'before');
+    expect(isStoryMoveNoOp(map, 'ST-001', 'STEP-01', 'REL-01', sameIdx)).toBe(true);
+
+    // Dropping last story onto same cell background -> no-op
+    expect(isStoryMoveNoOp(map, 'ST-003', 'STEP-01', 'REL-01')).toBe(true);
+
+    // Dropping first story onto same cell background moves it to end -> not a no-op
+    expect(isStoryMoveNoOp(map, 'ST-001', 'STEP-01', 'REL-01')).toBe(false);
+
+    // Moving to a different cell -> not a no-op
+    expect(isStoryMoveNoOp(map, 'ST-003', 'STEP-02', 'REL-01')).toBe(false);
   });
 });

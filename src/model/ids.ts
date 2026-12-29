@@ -1,4 +1,9 @@
-import { DEFAULT_STORY_ID_PREFIX, type Story, type StoryMap } from './types';
+import {
+  DEFAULT_STORY_ID_PREFIX,
+  type EntityKind,
+  type Story,
+  type StoryMap,
+} from './types';
 
 export const ENTITY_ID_PREFIXES = {
   persona: 'PER',
@@ -162,4 +167,38 @@ export function generateNextReleaseId(map: Pick<StoryMap, 'releases'>): string {
     ENTITY_ID_PREFIXES.release,
     map.releases.map((r) => r.id),
   );
+}
+
+/**
+ * Checks case-insensitively whether `candidateId` is already used by any entity
+ * across personas, activities, steps, releases, or stories (matching `validateStoryMap`).
+ */
+export function isEntityIdInUse(
+  map: Pick<StoryMap, 'personas' | 'activities' | 'steps' | 'releases' | 'stories'>,
+  candidateId: string,
+  exclude?: { kind: EntityKind; id: string },
+): boolean {
+  const target = candidateId.trim().toUpperCase();
+  if (!target) return false;
+
+  const collections: Array<{ kind: EntityKind; items: readonly { id: string }[] }> = [
+    { kind: 'persona', items: map.personas },
+    { kind: 'activity', items: map.activities },
+    { kind: 'step', items: map.steps },
+    { kind: 'release', items: map.releases },
+    { kind: 'story', items: map.stories },
+  ];
+
+  for (const { kind, items } of collections) {
+    for (const item of items) {
+      if (exclude && exclude.kind === kind && item.id === exclude.id) {
+        continue;
+      }
+      if (item.id.toUpperCase() === target) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }

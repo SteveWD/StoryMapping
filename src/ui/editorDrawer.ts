@@ -2,6 +2,7 @@ import type { Persona, Story, StoryMap } from '../model/types';
 import {
   computeNextStoryNumber,
   formatStoryId,
+  isEntityIdInUse,
   isValidEntityId,
   normalizeStoryIdPrefix,
 } from '../model/ids';
@@ -10,7 +11,13 @@ import type { SelectedEntity } from '../state/store';
 
 const SAFE_HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
+export interface EditorDrawerHandle {
+  element: HTMLElement;
+  flushPendingEdits: () => void;
+}
+
 export interface EditorDrawerActions {
+  isPointerDown?: () => boolean;
   onClose: () => void;
   onCopyStoryId: (storyId: string) => void;
   onOpenPersonaManager: () => void;
@@ -51,6 +58,11 @@ export interface EditorDrawerActions {
   ) => void;
   onReorderActivities: (fromIndex: number, toIndex: number) => void;
   onDeleteActivity: (activityId: string) => void;
+}
+
+interface SubEditorResult {
+  body: HTMLElement;
+  flushPendingEdits: () => void;
 }
 
 function createTextField(
@@ -96,6 +108,47 @@ function createTextareaField(
   return { field, textarea };
 }
 
+/**
+ * Creates a blur handler for drawer text inputs that:
+ * - ignores focus transitions staying inside the drawer (drawer buttons/selects flush explicitly),
+ * - defers flushing until after pointerup/click when a mouse/pointer click is in progress
+ *   so rebuilding `boardSlot` during `mousedown`/`blur` never swallows clicks on board cards,
+ * - flushes immediately on keyboard Tab blur outside the drawer.
+ */
+function createDrawerBlurHandler(
+  body: HTMLElement,
+  actions: EditorDrawerActions,
+  flush: () => void,
+): (event: FocusEvent) => void {
+  let deferredScheduled = false;
+
+  return (event: FocusEvent) => {
+    const related = event.relatedTarget as Node | null;
+    const drawer = body.closest('.editor-drawer');
+    if (related && drawer?.contains(related)) {
+      return;
+    }
+
+    if (actions.isPointerDown?.()) {
+      if (deferredScheduled) return;
+      deferredScheduled = true;
+      const runAfterPointer = () => {
+        setTimeout(() => {
+          deferredScheduled = false;
+          if (body.isConnected) {
+            flush();
+          }
+        }, 0);
+      };
+      window.addEventListener('pointerup', runAfterPointer, { once: true, capture: true });
+      window.addEventListener('pointercancel', runAfterPointer, { once: true, capture: true });
+      return;
+    }
+
+    flush();
+  };
+}
+
 function createDangerSection(
   triggerLabel: string,
   buildConfirmContent: (cancel: () => void) => HTMLElement,
@@ -119,7 +172,7 @@ function createDangerSection(
   return section;
 }
 
-function renderMetaEditor(map: StoryMap, actions: EditorDrawerActions): HTMLElement {
+function renderMetaEditor(map: StoryMap, actions: EditorDrawerActions): SubEditorResult {
   const container = document.createElement('div');
   container.className = 'inspector-body';
 
@@ -158,6 +211,37 @@ function renderMetaEditor(map: StoryMap, actions: EditorDrawerActions): HTMLElem
   updatePrefixPreview();
   prefixInput.addEventListener('input', updatePrefixPreview);
 
+  let savedTitle = map.meta.title;
+  let savedDesc = map.meta.description ?? '';
+  let savedPrefix = map.meta.storyIdPrefix;
+
+  const flushPendingEdits = () => {
+    const nextTitle = titleInput.value.trim();
+    const nextDesc = descInput.value.trim();
+    const nextPrefix = normalizeStoryIdPrefix(prefixInput.value);
+
+    const titleChanged = nextTitle.length > 0 && nextTitle !== savedTitle;
+    const descChanged = nextDesc !== savedDesc;
+    const prefixChanged = nextPrefix !== savedPrefix;
+
+    if (!titleChanged && !descChanged && !prefixChanged) return;
+
+    if (titleChanged) savedTitle = nextTitle;
+    if (descChanged) savedDesc = nextDesc;
+    if (prefixChanged) savedPrefix = nextPrefix;
+
+    actions.onUpdateMeta({
+      ...(titleChanged ? { title: nextTitle } : {}),
+      ...(descChanged ? { description: nextDesc || null } : {}),
+      ...(prefixChanged ? { storyIdPrefix: nextPrefix } : {}),
+    });
+  };
+
+  const handleBlur = createDrawerBlurHandler(container, actions, flushPendingEdits);
+  titleInput.addEventListener('blur', handleBlur);
+  descInput.addEventListener('blur', handleBlur);
+  prefixInput.addEventListener('blur', handleBlur);
+
   const saveBtn = document.createElement('button');
   saveBtn.type = 'submit';
   saveBtn.className = 'btn btn-primary';
@@ -171,24 +255,61 @@ function renderMetaEditor(map: StoryMap, actions: EditorDrawerActions): HTMLElem
       titleInput.focus();
       return;
     }
-    actions.onUpdateMeta({
-      title,
-      description: descInput.value.trim() || null,
-      storyIdPrefix: prefixInput.value,
-    });
+    flushPendingEdits();
   });
 
   container.append(form);
-  return container;
+  return { body: container, flushPendingEdits };
 }
 
 function renderStoryEditor(
   map: StoryMap,
   story: Story,
   actions: EditorDrawerActions,
-): HTMLElement {
+): SubEditorResult {
   const body = document.createElement('div');
   body.className = 'inspector-body';
+
+  let savedTitle = story.title;
+  let savedDesc = story.description ?? '';
+
+  // Forward-declared text inputs populated below
+  const { field: titleField, input: titleInput } = createTextField('Title', story.title, {
+    required: true,
+    placeholder: 'Concise summary of user capability or outcome',
+  });
+
+  const { field: descField, textarea: descInput } = createTextareaField(
+    'Description / Acceptance Criteria',
+    story.description ?? '',
+    { placeholder: 'Optional details, notes, or acceptance criteria…', rows: 5 },
+  );
+
+  const getPendingTextPatch = (): { title?: string; description?: string | null } => {
+    const nextTitle = titleInput.value.trim();
+    const nextDesc = descInput.value.trim();
+
+    const patch: { title?: string; description?: string | null } = {};
+    if (nextTitle.length > 0 && nextTitle !== savedTitle) {
+      patch.title = nextTitle;
+    }
+    if (nextDesc !== savedDesc) {
+      patch.description = nextDesc || null;
+    }
+    return patch;
+  };
+
+  const markTextSynced = (patch: { title?: string; description?: string | null }) => {
+    if (patch.title !== undefined) savedTitle = patch.title;
+    if (patch.description !== undefined) savedDesc = patch.description ?? '';
+  };
+
+  const flushPendingEdits = () => {
+    const patch = getPendingTextPatch();
+    if (Object.keys(patch).length === 0) return;
+    markTextSynced(patch);
+    actions.onUpdateStory(story.id, patch);
+  };
 
   // ID row + optional explicit ID override
   const idSection = document.createElement('div');
@@ -247,17 +368,16 @@ function renderStoryEditor(
       idError.hidden = false;
       return;
     }
-    const duplicate = map.stories.some(
-      (other) => other.id !== story.id && other.id.toUpperCase() === candidate.toUpperCase(),
-    );
-    if (duplicate) {
-      idError.textContent = `Story ID "${candidate}" is already in use.`;
+    if (isEntityIdInUse(map, candidate, { kind: 'story', id: story.id })) {
+      idError.textContent = `ID "${candidate}" is already used by another entity in this map.`;
       idError.hidden = false;
       return;
     }
     idError.hidden = true;
     overrideSlot.hidden = true;
-    actions.onUpdateStory(story.id, { id: candidate });
+    const textPatch = getPendingTextPatch();
+    markTextSynced(textPatch);
+    actions.onUpdateStory(story.id, { ...textPatch, id: candidate });
   });
 
   overrideToggle.addEventListener('click', () => {
@@ -278,51 +398,13 @@ function renderStoryEditor(
   const form = document.createElement('form');
   form.className = 'drawer-form';
 
-  const { field: titleField, input: titleInput } = createTextField('Title', story.title, {
-    required: true,
-    placeholder: 'Concise summary of user capability or outcome',
-  });
-
-  const { field: descField, textarea: descInput } = createTextareaField(
-    'Description / Acceptance Criteria',
-    story.description ?? '',
-    { placeholder: 'Optional details, notes, or acceptance criteria…', rows: 5 },
-  );
-
-  const getPendingTextPatch = (): { title?: string; description?: string | null } => {
-    const nextTitle = titleInput.value.trim();
-    const nextDesc = descInput.value.trim();
-    const prevDesc = story.description ?? '';
-
-    const patch: { title?: string; description?: string | null } = {};
-    if (nextTitle.length > 0 && nextTitle !== story.title) {
-      patch.title = nextTitle;
-    }
-    if (nextDesc !== prevDesc) {
-      patch.description = nextDesc || null;
-    }
-    return patch;
-  };
-
-  const commitTextChanges = () => {
-    const patch = getPendingTextPatch();
-    if (Object.keys(patch).length === 0) return;
-    actions.onUpdateStory(story.id, patch);
-  };
-
-  const handleFieldBlur = (event: FocusEvent) => {
-    const related = event.relatedTarget as Node | null;
-    const drawer = body.closest('.editor-drawer');
-    if (related && drawer?.contains(related)) return;
-    commitTextChanges();
-  };
-
+  const handleFieldBlur = createDrawerBlurHandler(body, actions, flushPendingEdits);
   titleInput.addEventListener('blur', handleFieldBlur);
   descInput.addEventListener('blur', handleFieldBlur);
   descInput.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
-      commitTextChanges();
+      flushPendingEdits();
     }
   });
 
@@ -332,7 +414,7 @@ function renderStoryEditor(
       titleInput.focus();
       return;
     }
-    commitTextChanges();
+    flushPendingEdits();
   });
 
   const saveTextBtn = document.createElement('button');
@@ -375,7 +457,9 @@ function renderStoryEditor(
   stepSelect.value = story.stepId;
   stepSelect.addEventListener('change', () => {
     if (stepSelect.value !== story.stepId) {
-      actions.onUpdateStory(story.id, { ...getPendingTextPatch(), stepId: stepSelect.value });
+      const textPatch = getPendingTextPatch();
+      markTextSynced(textPatch);
+      actions.onUpdateStory(story.id, { ...textPatch, stepId: stepSelect.value });
     }
   });
   stepField.append(stepLabel, stepSelect);
@@ -403,7 +487,9 @@ function renderStoryEditor(
   releaseSelect.value = story.releaseId;
   releaseSelect.addEventListener('change', () => {
     if (releaseSelect.value !== story.releaseId) {
-      actions.onUpdateStory(story.id, { ...getPendingTextPatch(), releaseId: releaseSelect.value });
+      const textPatch = getPendingTextPatch();
+      markTextSynced(textPatch);
+      actions.onUpdateStory(story.id, { ...textPatch, releaseId: releaseSelect.value });
     }
   });
   releaseField.append(releaseLabel, releaseSelect);
@@ -428,7 +514,10 @@ function renderStoryEditor(
     btn.textContent = label;
     btn.title = title;
     btn.disabled = disabled;
-    btn.addEventListener('click', onClick);
+    btn.addEventListener('click', () => {
+      flushPendingEdits();
+      onClick();
+    });
     return btn;
   };
 
@@ -488,7 +577,10 @@ function renderStoryEditor(
   managePersonasBtn.type = 'button';
   managePersonasBtn.className = 'btn btn-ghost btn-sm';
   managePersonasBtn.textContent = 'Manage…';
-  managePersonasBtn.addEventListener('click', actions.onOpenPersonaManager);
+  managePersonasBtn.addEventListener('click', () => {
+    flushPendingEdits();
+    actions.onOpenPersonaManager();
+  });
 
   personaHeaderRow.append(personaHeading, managePersonasBtn);
   personaSection.append(personaHeaderRow);
@@ -520,8 +612,10 @@ function renderStoryEditor(
       const nextIds = assigned
         ? currentPersonaIds.filter((pid) => pid !== persona.id)
         : [...currentPersonaIds, persona.id];
+      const textPatch = getPendingTextPatch();
+      markTextSynced(textPatch);
       actions.onUpdateStory(story.id, {
-        ...getPendingTextPatch(),
+        ...textPatch,
         personaIds: nextIds.length > 0 ? nextIds : null,
       });
     });
@@ -539,7 +633,12 @@ function renderStoryEditor(
     badBtn.textContent = `? ${missingId} ×`;
     badBtn.addEventListener('click', () => {
       const nextIds = currentPersonaIds.filter((pid) => pid !== missingId);
-      actions.onUpdateStory(story.id, { personaIds: nextIds.length > 0 ? nextIds : null });
+      const textPatch = getPendingTextPatch();
+      markTextSynced(textPatch);
+      actions.onUpdateStory(story.id, {
+        ...textPatch,
+        personaIds: nextIds.length > 0 ? nextIds : null,
+      });
     });
     pickerRow.append(badBtn);
   }
@@ -577,6 +676,7 @@ function renderStoryEditor(
       return;
     }
     quickPersonaInput.value = '';
+    flushPendingEdits();
     actions.onQuickCreatePersonaForStory(story.id, name);
   });
 
@@ -613,10 +713,14 @@ function renderStoryEditor(
     }),
   );
 
-  return body;
+  return { body, flushPendingEdits };
 }
 
-function renderStepEditor(map: StoryMap, stepId: string, actions: EditorDrawerActions): HTMLElement | null {
+function renderStepEditor(
+  map: StoryMap,
+  stepId: string,
+  actions: EditorDrawerActions,
+): SubEditorResult | null {
   const stepIndex = map.steps.findIndex((s) => s.id === stepId);
   const step = map.steps[stepIndex];
   if (!step) return null;
@@ -640,6 +744,34 @@ function renderStepEditor(map: StoryMap, stepId: string, actions: EditorDrawerAc
     step.description ?? '',
     { placeholder: 'Optional description of this journey step', rows: 3 },
   );
+
+  let savedTitle = step.title;
+  let savedDesc = step.description ?? '';
+
+  const getPendingTextPatch = (): { title?: string; description?: string | null } => {
+    const nextTitle = titleInput.value.trim();
+    const nextDesc = descInput.value.trim();
+    const patch: { title?: string; description?: string | null } = {};
+    if (nextTitle.length > 0 && nextTitle !== savedTitle) {
+      patch.title = nextTitle;
+    }
+    if (nextDesc !== savedDesc) {
+      patch.description = nextDesc || null;
+    }
+    return patch;
+  };
+
+  const markTextSynced = (patch: { title?: string; description?: string | null }) => {
+    if (patch.title !== undefined) savedTitle = patch.title;
+    if (patch.description !== undefined) savedDesc = patch.description ?? '';
+  };
+
+  const flushPendingEdits = () => {
+    const patch = getPendingTextPatch();
+    if (Object.keys(patch).length === 0) return;
+    markTextSynced(patch);
+    actions.onUpdateStep(step.id, patch);
+  };
 
   const actField = document.createElement('label');
   actField.className = 'form-field';
@@ -667,30 +799,13 @@ function renderStepEditor(map: StoryMap, stepId: string, actions: EditorDrawerAc
   }
   actSelect.value = step.activityId ?? '';
   actSelect.addEventListener('change', () => {
-    actions.onUpdateStep(step.id, { activityId: actSelect.value || null });
+    const textPatch = getPendingTextPatch();
+    markTextSynced(textPatch);
+    actions.onUpdateStep(step.id, { ...textPatch, activityId: actSelect.value || null });
   });
   actField.append(actLabel, actSelect);
 
-  const commitText = () => {
-    const nextTitle = titleInput.value.trim();
-    const nextDesc = descInput.value.trim();
-    const prevDesc = step.description ?? '';
-    const titleChanged = nextTitle.length > 0 && nextTitle !== step.title;
-    const descChanged = nextDesc !== prevDesc;
-    if (!titleChanged && !descChanged) return;
-    actions.onUpdateStep(step.id, {
-      ...(titleChanged ? { title: nextTitle } : {}),
-      ...(descChanged ? { description: nextDesc || null } : {}),
-    });
-  };
-
-  const handleStepBlur = (event: FocusEvent) => {
-    const related = event.relatedTarget as Node | null;
-    const drawer = body.closest('.editor-drawer');
-    if (related && drawer?.contains(related)) return;
-    commitText();
-  };
-
+  const handleStepBlur = createDrawerBlurHandler(body, actions, flushPendingEdits);
   titleInput.addEventListener('blur', handleStepBlur);
   descInput.addEventListener('blur', handleStepBlur);
 
@@ -706,7 +821,7 @@ function renderStepEditor(map: StoryMap, stepId: string, actions: EditorDrawerAc
       titleInput.focus();
       return;
     }
-    commitText();
+    flushPendingEdits();
   });
   body.append(form);
 
@@ -724,14 +839,20 @@ function renderStepEditor(map: StoryMap, stepId: string, actions: EditorDrawerAc
   leftBtn.className = 'btn btn-secondary btn-sm';
   leftBtn.textContent = '← Move Left';
   leftBtn.disabled = stepIndex <= 0;
-  leftBtn.addEventListener('click', () => actions.onMoveStep(step.id, stepIndex - 1));
+  leftBtn.addEventListener('click', () => {
+    flushPendingEdits();
+    actions.onMoveStep(step.id, stepIndex - 1);
+  });
 
   const rightBtn = document.createElement('button');
   rightBtn.type = 'button';
   rightBtn.className = 'btn btn-secondary btn-sm';
   rightBtn.textContent = '→ Move Right';
   rightBtn.disabled = stepIndex >= map.steps.length - 1;
-  rightBtn.addEventListener('click', () => actions.onMoveStep(step.id, stepIndex + 1));
+  rightBtn.addEventListener('click', () => {
+    flushPendingEdits();
+    actions.onMoveStep(step.id, stepIndex + 1);
+  });
 
   orderRow.append(leftBtn, rightBtn);
   orderSection.append(orderHeading, orderRow);
@@ -807,14 +928,14 @@ function renderStepEditor(map: StoryMap, stepId: string, actions: EditorDrawerAc
     }),
   );
 
-  return body;
+  return { body, flushPendingEdits };
 }
 
 function renderReleaseEditor(
   map: StoryMap,
   releaseId: string,
   actions: EditorDrawerActions,
-): HTMLElement | null {
+): SubEditorResult | null {
   const releaseIndex = map.releases.findIndex((r) => r.id === releaseId);
   const release = map.releases[releaseIndex];
   if (!release) return null;
@@ -839,28 +960,26 @@ function renderReleaseEditor(
     { placeholder: 'Release goals or milestone notes (optional)', rows: 3 },
   );
 
-  const commitText = () => {
+  let savedTitle = release.title;
+  let savedDesc = release.description ?? '';
+
+  const flushPendingEdits = () => {
     const nextTitle = titleInput.value.trim();
     const nextDesc = descInput.value.trim();
-    const prevDesc = release.description ?? '';
-    const titleChanged = nextTitle.length > 0 && nextTitle !== release.title;
-    const descChanged = nextDesc !== prevDesc;
+    const titleChanged = nextTitle.length > 0 && nextTitle !== savedTitle;
+    const descChanged = nextDesc !== savedDesc;
     if (!titleChanged && !descChanged) return;
+    if (titleChanged) savedTitle = nextTitle;
+    if (descChanged) savedDesc = nextDesc;
     actions.onUpdateRelease(release.id, {
       ...(titleChanged ? { title: nextTitle } : {}),
       ...(descChanged ? { description: nextDesc || null } : {}),
     });
   };
 
-  const handleStepBlur = (event: FocusEvent) => {
-    const related = event.relatedTarget as Node | null;
-    const drawer = body.closest('.editor-drawer');
-    if (related && drawer?.contains(related)) return;
-    commitText();
-  };
-
-  titleInput.addEventListener('blur', handleStepBlur);
-  descInput.addEventListener('blur', handleStepBlur);
+  const handleReleaseBlur = createDrawerBlurHandler(body, actions, flushPendingEdits);
+  titleInput.addEventListener('blur', handleReleaseBlur);
+  descInput.addEventListener('blur', handleReleaseBlur);
 
   const saveBtn = document.createElement('button');
   saveBtn.type = 'submit';
@@ -874,7 +993,7 @@ function renderReleaseEditor(
       titleInput.focus();
       return;
     }
-    commitText();
+    flushPendingEdits();
   });
   body.append(form);
 
@@ -892,14 +1011,20 @@ function renderReleaseEditor(
   upBtn.className = 'btn btn-secondary btn-sm';
   upBtn.textContent = '↑ Move Up';
   upBtn.disabled = releaseIndex <= 0;
-  upBtn.addEventListener('click', () => actions.onMoveRelease(release.id, releaseIndex - 1));
+  upBtn.addEventListener('click', () => {
+    flushPendingEdits();
+    actions.onMoveRelease(release.id, releaseIndex - 1);
+  });
 
   const downBtn = document.createElement('button');
   downBtn.type = 'button';
   downBtn.className = 'btn btn-secondary btn-sm';
   downBtn.textContent = '↓ Move Down';
   downBtn.disabled = releaseIndex >= map.releases.length - 1;
-  downBtn.addEventListener('click', () => actions.onMoveRelease(release.id, releaseIndex + 1));
+  downBtn.addEventListener('click', () => {
+    flushPendingEdits();
+    actions.onMoveRelease(release.id, releaseIndex + 1);
+  });
 
   orderRow.append(upBtn, downBtn);
   orderSection.append(orderHeading, orderRow);
@@ -975,14 +1100,14 @@ function renderReleaseEditor(
     }),
   );
 
-  return body;
+  return { body, flushPendingEdits };
 }
 
 function renderActivityEditor(
   map: StoryMap,
   activityId: string,
   actions: EditorDrawerActions,
-): HTMLElement | null {
+): SubEditorResult | null {
   const activityIndex = map.activities.findIndex((a) => a.id === activityId);
   const activity = map.activities[activityIndex];
   if (!activity) return null;
@@ -1009,28 +1134,26 @@ function renderActivityEditor(
     { placeholder: 'Optional description of this high-level user goal', rows: 3 },
   );
 
-  const commitText = () => {
+  let savedTitle = activity.title;
+  let savedDesc = activity.description ?? '';
+
+  const flushPendingEdits = () => {
     const nextTitle = titleInput.value.trim();
     const nextDesc = descInput.value.trim();
-    const prevDesc = activity.description ?? '';
-    const titleChanged = nextTitle.length > 0 && nextTitle !== activity.title;
-    const descChanged = nextDesc !== prevDesc;
+    const titleChanged = nextTitle.length > 0 && nextTitle !== savedTitle;
+    const descChanged = nextDesc !== savedDesc;
     if (!titleChanged && !descChanged) return;
+    if (titleChanged) savedTitle = nextTitle;
+    if (descChanged) savedDesc = nextDesc;
     actions.onUpdateActivity(activity.id, {
       ...(titleChanged ? { title: nextTitle } : {}),
       ...(descChanged ? { description: nextDesc || null } : {}),
     });
   };
 
-  const handleStepBlur = (event: FocusEvent) => {
-    const related = event.relatedTarget as Node | null;
-    const drawer = body.closest('.editor-drawer');
-    if (related && drawer?.contains(related)) return;
-    commitText();
-  };
-
-  titleInput.addEventListener('blur', handleStepBlur);
-  descInput.addEventListener('blur', handleStepBlur);
+  const handleActivityBlur = createDrawerBlurHandler(body, actions, flushPendingEdits);
+  titleInput.addEventListener('blur', handleActivityBlur);
+  descInput.addEventListener('blur', handleActivityBlur);
 
   const saveBtn = document.createElement('button');
   saveBtn.type = 'submit';
@@ -1044,7 +1167,7 @@ function renderActivityEditor(
       titleInput.focus();
       return;
     }
-    commitText();
+    flushPendingEdits();
   });
   body.append(form);
 
@@ -1063,25 +1186,27 @@ function renderActivityEditor(
     const orderRow = document.createElement('div');
     orderRow.className = 'form-actions';
 
-    const leftBtn = document.createElement('button');
-    leftBtn.type = 'button';
-    leftBtn.className = 'btn btn-secondary btn-sm';
-    leftBtn.textContent = '← Move Up';
-    leftBtn.disabled = activityIndex <= 0;
-    leftBtn.addEventListener('click', () =>
-      actions.onReorderActivities(activityIndex, activityIndex - 1),
-    );
+    const upBtn = document.createElement('button');
+    upBtn.type = 'button';
+    upBtn.className = 'btn btn-secondary btn-sm';
+    upBtn.textContent = '↑ Move Up';
+    upBtn.disabled = activityIndex <= 0;
+    upBtn.addEventListener('click', () => {
+      flushPendingEdits();
+      actions.onReorderActivities(activityIndex, activityIndex - 1);
+    });
 
-    const rightBtn = document.createElement('button');
-    rightBtn.type = 'button';
-    rightBtn.className = 'btn btn-secondary btn-sm';
-    rightBtn.textContent = '→ Move Down';
-    rightBtn.disabled = activityIndex >= map.activities.length - 1;
-    rightBtn.addEventListener('click', () =>
-      actions.onReorderActivities(activityIndex, activityIndex + 1),
-    );
+    const downBtn = document.createElement('button');
+    downBtn.type = 'button';
+    downBtn.className = 'btn btn-secondary btn-sm';
+    downBtn.textContent = '↓ Move Down';
+    downBtn.disabled = activityIndex >= map.activities.length - 1;
+    downBtn.addEventListener('click', () => {
+      flushPendingEdits();
+      actions.onReorderActivities(activityIndex, activityIndex + 1);
+    });
 
-    orderRow.append(leftBtn, rightBtn);
+    orderRow.append(upBtn, downBtn);
     orderSection.append(orderHeading, orderRow);
     body.append(orderSection);
   }
@@ -1118,39 +1243,41 @@ function renderActivityEditor(
     }),
   );
 
-  return body;
+  return { body, flushPendingEdits };
 }
 
 export function renderEditorDrawer(
   map: StoryMap,
   selected: SelectedEntity,
   actions: EditorDrawerActions,
-): HTMLElement | null {
+): EditorDrawerHandle | null {
   let headingText = '';
-  let content: HTMLElement | null = null;
+  let result: SubEditorResult | null = null;
 
   if (selected.kind === 'meta') {
     headingText = 'Map Settings';
-    content = renderMetaEditor(map, actions);
+    result = renderMetaEditor(map, actions);
   } else if (selected.kind === 'story') {
     const story = map.stories.find((s) => s.id === selected.id);
     if (!story) return null;
     headingText = 'Edit Story';
-    content = renderStoryEditor(map, story, actions);
+    result = renderStoryEditor(map, story, actions);
   } else if (selected.kind === 'step') {
     headingText = 'Edit Backbone Step';
-    content = renderStepEditor(map, selected.id, actions);
+    result = renderStepEditor(map, selected.id, actions);
   } else if (selected.kind === 'release') {
     headingText = 'Edit Release Slice';
-    content = renderReleaseEditor(map, selected.id, actions);
+    result = renderReleaseEditor(map, selected.id, actions);
   } else if (selected.kind === 'activity') {
     headingText = 'Edit Activity';
-    content = renderActivityEditor(map, selected.id, actions);
+    result = renderActivityEditor(map, selected.id, actions);
   } else {
     return null;
   }
 
-  if (!content) return null;
+  if (!result) return null;
+
+  const { body, flushPendingEdits } = result;
 
   const aside = document.createElement('aside');
   aside.className = 'inspector-drawer editor-drawer';
@@ -1167,9 +1294,16 @@ export function renderEditorDrawer(
   closeBtn.type = 'button';
   closeBtn.className = 'btn btn-ghost btn-sm';
   closeBtn.textContent = '× Close';
-  closeBtn.addEventListener('click', actions.onClose);
+  closeBtn.addEventListener('click', () => {
+    flushPendingEdits();
+    actions.onClose();
+  });
 
   header.append(kindLabel, closeBtn);
-  aside.append(header, content);
-  return aside;
+  aside.append(header, body);
+
+  return {
+    element: aside,
+    flushPendingEdits,
+  };
 }
