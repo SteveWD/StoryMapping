@@ -743,8 +743,9 @@ export interface UpdateStoryPatch {
 export function updateStory(map: StoryMap, storyId: string, patch: UpdateStoryPatch): StoryMap {
   let changed = false;
   let idChanged = false;
+  const relocatedStories: Story[] = [];
 
-  const stories = map.stories.map((story) => {
+  const mappedStories = map.stories.map((story) => {
     if (story.id !== storyId) return story;
     changed = true;
 
@@ -753,10 +754,13 @@ export function updateStory(map: StoryMap, storyId: string, patch: UpdateStoryPa
       idChanged = true;
     }
 
+    const nextStepId = patch.stepId !== undefined ? patch.stepId.trim() : story.stepId;
+    const nextReleaseId = patch.releaseId !== undefined ? patch.releaseId.trim() : story.releaseId;
+
     const updated: Story = copyExtraFields(story, {
       id: nextId,
-      stepId: patch.stepId !== undefined ? patch.stepId.trim() : story.stepId,
-      releaseId: patch.releaseId !== undefined ? patch.releaseId.trim() : story.releaseId,
+      stepId: nextStepId,
+      releaseId: nextReleaseId,
       title: patch.title !== undefined ? patch.title.trim() || story.title : story.title,
     });
 
@@ -782,10 +786,24 @@ export function updateStory(map: StoryMap, storyId: string, patch: UpdateStoryPa
       updated.description = nextDescription;
     }
 
+    if (nextStepId !== story.stepId || nextReleaseId !== story.releaseId) {
+      relocatedStories.push(updated);
+    }
+
     return updated;
   });
 
   if (!changed) return map;
+
+  let stories = mappedStories;
+  if (relocatedStories.length > 0) {
+    const relocatedSet = new Set<Story>(relocatedStories);
+    let remaining = mappedStories.filter((story) => !relocatedSet.has(story));
+    for (const movedStory of relocatedStories) {
+      remaining = insertStoryIntoCell(remaining, movedStory);
+    }
+    stories = remaining;
+  }
 
   const nextMeta = idChanged
     ? copyExtraFields(map.meta, {

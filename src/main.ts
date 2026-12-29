@@ -140,8 +140,32 @@ function bootstrap(): void {
   root.replaceChildren(shell);
 
   let lastToastId: number | null = null;
+  let prevState: AppState | null = null;
+
+  function boardNeedsRender(prev: AppState | null, next: AppState): boolean {
+    if (!prev) return true;
+    return (
+      prev.map !== next.map ||
+      prev.selectedEntity !== next.selectedEntity ||
+      prev.personaFilterId !== next.personaFilterId ||
+      prev.searchQuery !== next.searchQuery ||
+      prev.collapsedReleaseIds !== next.collapsedReleaseIds
+    );
+  }
+
+  function bannerNeedsRender(prev: AppState | null, next: AppState): boolean {
+    if (!prev) return true;
+    return (
+      prev.loadError !== next.loadError ||
+      prev.validation !== next.validation ||
+      prev.validationBannerOpen !== next.validationBannerOpen
+    );
+  }
 
   function render(state: AppState): void {
+    const previous = prevState;
+    prevState = state;
+
     // Sync theme and document title
     document.documentElement.dataset.theme = state.resolvedTheme;
     document.title = `${state.map.meta.title} — StoryMapping`;
@@ -149,48 +173,53 @@ function bootstrap(): void {
     // Update toolbar incrementally (preserves search input focus)
     toolbar.update(state);
 
-    // Update validation banners
-    const bannerNode = renderValidationBanners(state, {
-      onDismissLoadError: () => store.setLoadError(null),
-      onCloseWarnings: () => store.toggleValidationBanner(false),
-    });
-    if (bannerNode) {
-      bannerSlot.replaceChildren(bannerNode);
-    } else {
-      bannerSlot.replaceChildren();
+    // Update validation banners only when validation/error/open state changes
+    if (bannerNeedsRender(previous, state)) {
+      const bannerNode = renderValidationBanners(state, {
+        onDismissLoadError: () => store.setLoadError(null),
+        onCloseWarnings: () => store.toggleValidationBanner(false),
+      });
+      if (bannerNode) {
+        bannerSlot.replaceChildren(bannerNode);
+      } else {
+        bannerSlot.replaceChildren();
+      }
     }
 
-    // Preserve scroll position across board re-renders
-    const prevScroller = mainSlot.querySelector<HTMLElement>('.board-scroller');
-    const prevScrollLeft = prevScroller?.scrollLeft ?? 0;
-    const prevScrollTop = prevScroller?.scrollTop ?? 0;
+    // Only rebuild the board DOM when board-relevant state changes so toasts,
+    // banners, and theme toggles never wipe out .copied feedback or focus.
+    if (boardNeedsRender(previous, state)) {
+      const prevScroller = mainSlot.querySelector<HTMLElement>('.board-scroller');
+      const prevScrollLeft = prevScroller?.scrollLeft ?? 0;
+      const prevScrollTop = prevScroller?.scrollTop ?? 0;
 
-    const workspace = renderBoardWorkspace(state, {
-      onSelectEntity: (kind, id) => {
-        const current = store.getState().selectedEntity;
-        if (current && current.kind === kind && current.id === id) {
-          store.selectEntity(null);
-        } else {
-          store.selectEntity({ kind, id });
-        }
-      },
-      onCloseInspector: () => store.selectEntity(null),
-      onCopyStoryId: (storyId) => {
-        void handleCopyStoryId(storyId);
-      },
-      onToggleReleaseCollapsed: (releaseId) => store.toggleReleaseCollapsed(releaseId),
-      onOpenFile: () => {
-        void handleOpenFile();
-      },
-      onLoadSample: handleLoadSample,
-    });
+      const workspace = renderBoardWorkspace(state, {
+        onSelectEntity: (kind, id) => {
+          const current = store.getState().selectedEntity;
+          if (current && current.kind === kind && current.id === id) {
+            store.selectEntity(null);
+          } else {
+            store.selectEntity({ kind, id });
+          }
+        },
+        onCloseInspector: () => store.selectEntity(null),
+        onCopyStoryId: (storyId) => {
+          void handleCopyStoryId(storyId);
+        },
+        onToggleReleaseCollapsed: (releaseId) => store.toggleReleaseCollapsed(releaseId),
+        onOpenFile: () => {
+          void handleOpenFile();
+        },
+        onLoadSample: handleLoadSample,
+      });
 
-    mainSlot.replaceChildren(workspace);
+      mainSlot.replaceChildren(workspace);
 
-    const nextScroller = mainSlot.querySelector<HTMLElement>('.board-scroller');
-    if (nextScroller) {
-      nextScroller.scrollLeft = prevScrollLeft;
-      nextScroller.scrollTop = prevScrollTop;
+      const nextScroller = mainSlot.querySelector<HTMLElement>('.board-scroller');
+      if (nextScroller) {
+        nextScroller.scrollLeft = prevScrollLeft;
+        nextScroller.scrollTop = prevScrollTop;
+      }
     }
 
     // Toast feedback
@@ -208,6 +237,11 @@ function bootstrap(): void {
 
   store.subscribe(render);
   render(store.getState());
+
+  // Flush any pending debounced draft saves before the page unloads
+  const handleFlushDraft = () => store.flushPendingDraft();
+  window.addEventListener('pagehide', handleFlushDraft);
+  window.addEventListener('beforeunload', handleFlushDraft);
 
   // Window drag-and-drop JSON import
   attachWindowFileDrop({

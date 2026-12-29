@@ -9,6 +9,7 @@ import {
   generateNextPersonaId,
   generateNextReleaseId,
   generateNextStepId,
+  isValidEntityId,
   isValidStoryIdPrefix,
   normalizeStoryIdPrefix,
   parsePrefixedIdNumber,
@@ -28,6 +29,20 @@ describe('ids', () => {
     expect(normalizeStoryIdPrefix('my-app!')).toBe('MYAPP');
     expect(normalizeStoryIdPrefix('123')).toBe('ST');
     expect(normalizeStoryIdPrefix('')).toBe('ST');
+  });
+
+  it('validates entity IDs against the canonical EntityId pattern', () => {
+    expect(isValidEntityId('ST-001')).toBe(true);
+    expect(isValidEntityId('PER_01')).toBe(true);
+    expect(isValidEntityId('a')).toBe(true);
+    expect(isValidEntityId('123-abc')).toBe(true);
+
+    expect(isValidEntityId('')).toBe(false);
+    expect(isValidEntityId('-ST-001')).toBe(false);
+    expect(isValidEntityId('_ST-001')).toBe(false);
+    expect(isValidEntityId('ST 001')).toBe(false);
+    expect(isValidEntityId('ST/001')).toBe(false);
+    expect(isValidEntityId('ST.001')).toBe(false);
   });
 
   it('formats story and entity IDs with appropriate zero padding', () => {

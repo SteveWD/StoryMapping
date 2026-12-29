@@ -83,7 +83,7 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
   newBtn.type = 'button';
   newBtn.className = 'btn btn-ghost';
   newBtn.textContent = 'New';
-  newBtn.title = 'Start a fresh empty story map';
+  newBtn.title = 'Start a fresh starter story map';
   newBtn.addEventListener('click', actions.onNewMap);
 
   const openBtn = document.createElement('button');
@@ -145,7 +145,7 @@ export function createToolbar(actions: ToolbarActions): ToolbarController {
   clearSearchBtn.type = 'button';
   clearSearchBtn.className = 'search-clear-btn';
   clearSearchBtn.textContent = '×';
-  clearSearchBtn.title = 'Clear search and filters';
+  clearSearchBtn.title = 'Clear search';
   clearSearchBtn.setAttribute('aria-label', 'Clear search');
   clearSearchBtn.addEventListener('click', () => {
     actions.onSearchChange('');

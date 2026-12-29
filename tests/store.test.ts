@@ -1,14 +1,42 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultStoryMap } from '../src/model/defaults';
-import { addPersona, addStory } from '../src/model/operations';
+import { addPersona, addStory, deleteStory } from '../src/model/operations';
 import { slugifyFilename } from '../src/io/fileService';
 import {
+  DRAFT_STORAGE_KEY,
   Store,
   storyMatchesFilters,
   UNASSIGNED_PERSONA_FILTER,
 } from '../src/state/store';
 
+function createMemoryStorage(): Storage {
+  const data = new Map<string, string>();
+  return {
+    get length() {
+      return data.size;
+    },
+    clear() {
+      data.clear();
+    },
+    getItem(key: string) {
+      return data.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(data.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      data.delete(key);
+    },
+    setItem(key: string, value: string) {
+      data.set(key, value);
+    },
+  };
+}
+
 describe('store & filtering', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   it('filters stories by story ID, persona name, persona ID, text, and unassigned state', () => {
     let map = createDefaultStoryMap({ storyIdPrefix: 'INV' });
     const p1 = addPersona(map, { name: 'Freelancer', color: '#3b82f6' });
@@ -98,5 +126,96 @@ describe('store & filtering', () => {
     expect(slugifyFilename('Invoice Tracker')).toBe('invoice-tracker.storymap.json');
     expect(slugifyFilename('  My App v2.0!  ')).toBe('my-app-v2-0.storymap.json');
     expect(slugifyFilename('   ')).toBe('storymap.storymap.json');
+  });
+
+  it('persists drafts via flushPendingDraft, restores them, and falls back on corrupted drafts', () => {
+    const storage = createMemoryStorage();
+    vi.stubGlobal('localStorage', storage);
+
+    const store1 = new Store({
+      initialMap: createDefaultStoryMap({ title: 'Draft Map' }),
+      initialFileName: 'draft.json',
+      restoreDraft: false,
+      persistDraft: true,
+    });
+
+    const { map: withStory } = addStory(store1.getState().map, {
+      stepId: 'STEP-01',
+      releaseId: 'REL-01',
+      title: 'Unsaved work',
+    });
+    store1.commitMap(withStory);
+
+    // Flush pending debounced timer immediately (as on pagehide/beforeunload)
+    expect(storage.getItem(DRAFT_STORAGE_KEY)).toBeNull();
+    store1.flushPendingDraft();
+    expect(storage.getItem(DRAFT_STORAGE_KEY)).not.toBeNull();
+    store1.destroy();
+
+    // New store restores the flushed draft
+    const store2 = new Store({
+      initialMap: createDefaultStoryMap({ title: 'Fallback Map' }),
+      restoreDraft: true,
+      persistDraft: true,
+    });
+    expect(store2.getState().map.meta.title).toBe('Draft Map');
+    expect(store2.getState().fileName).toBe('draft.json');
+    expect(store2.getState().dirty).toBe(true);
+    expect(store2.getState().map.stories.map((s) => s.title)).toEqual(['Unsaved work']);
+    store2.destroy();
+
+    // Corrupted JSON in localStorage falls back cleanly to initialMap
+    storage.setItem(DRAFT_STORAGE_KEY, '{ not valid json');
+    const store3 = new Store({
+      initialMap: createDefaultStoryMap({ title: 'Fallback After Bad JSON' }),
+      restoreDraft: true,
+      persistDraft: false,
+    });
+    expect(store3.getState().map.meta.title).toBe('Fallback After Bad JSON');
+    store3.destroy();
+
+    // Structurally invalid draft payload falls back cleanly to initialMap
+    storage.setItem(
+      DRAFT_STORAGE_KEY,
+      JSON.stringify({ mapJson: JSON.stringify({ schemaVersion: 99 }) }),
+    );
+    const store4 = new Store({
+      initialMap: createDefaultStoryMap({ title: 'Fallback After Invalid Map' }),
+      restoreDraft: true,
+      persistDraft: false,
+    });
+    expect(store4.getState().map.meta.title).toBe('Fallback After Invalid Map');
+    store4.destroy();
+  });
+
+  it('clears stale selectedEntity when the selected entity is deleted or undone', () => {
+    const store = new Store({
+      initialMap: createDefaultStoryMap({ title: 'Selection Cleanup' }),
+      restoreDraft: false,
+      persistDraft: false,
+    });
+
+    const added = addStory(store.getState().map, {
+      stepId: 'STEP-01',
+      releaseId: 'REL-01',
+      title: 'Temporary story',
+    });
+    store.commitMap(added.map);
+    store.selectEntity({ kind: 'story', id: added.story.id });
+    expect(store.getState().selectedEntity).toEqual({ kind: 'story', id: added.story.id });
+
+    // Deleting the selected story clears selectedEntity
+    store.commitMap(deleteStory(store.getState().map, added.story.id));
+    expect(store.getState().selectedEntity).toBeNull();
+
+    // Undo restores the story; re-select it, then undo again to remove it
+    store.undo();
+    store.selectEntity({ kind: 'story', id: added.story.id });
+    expect(store.getState().selectedEntity).toEqual({ kind: 'story', id: added.story.id });
+
+    store.undo();
+    expect(store.getState().selectedEntity).toBeNull();
+
+    store.destroy();
   });
 });

@@ -13,7 +13,7 @@ import {
   type ValidationIssue,
   type ValidationResult,
 } from './types';
-import { computeNextStoryNumber, isValidStoryIdPrefix } from './ids';
+import { computeNextStoryNumber, isValidEntityId, isValidStoryIdPrefix } from './ids';
 
 const HEX_COLOR_PATTERN = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
@@ -166,7 +166,19 @@ export function validateStoryMap(map: StoryMap): ValidationResult {
       return;
     }
 
-    const existing = seenGlobalIds.get(id);
+    if (!isValidEntityId(id)) {
+      issues.push({
+        severity: 'warning',
+        code: 'INVALID_ENTITY_ENTRY',
+        message: `${kind} "${id}" at ${path} has an invalid ID format. Expected alphanumeric characters, hyphens, or underscores starting with an alphanumeric character.`,
+        path: `${path}.id`,
+        entityKind: kind,
+        entityId: id,
+      });
+    }
+
+    const normalizedId = id.toUpperCase();
+    const existing = seenGlobalIds.get(normalizedId);
     if (existing) {
       issues.push({
         severity: 'warning',
@@ -177,7 +189,7 @@ export function validateStoryMap(map: StoryMap): ValidationResult {
         entityId: id,
       });
     } else {
-      seenGlobalIds.set(id, { kind, path });
+      seenGlobalIds.set(normalizedId, { kind, path });
     }
   };
 

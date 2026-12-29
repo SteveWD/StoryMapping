@@ -307,7 +307,7 @@ StoryMapping/
 
 **Exit criteria:** [x] `npm test` and `npm run build` pass with 0 runtime dependencies.
 
-### Phase 2: Read-Only Board & JSON Import/Export (Review Follow-ups Pending)
+### Phase 2: Read-Only Board & JSON Import/Export (Complete)
 **Goal:** Load any valid (or partially valid) `storymap.json` and render the complete 2D story map cleanly.
 - [x] Build `src/state/store.ts` (initial state + `localStorage` draft persistence) and `src/io/fileService.ts` (upload/download + window drag-and-drop import).
 - [x] Build `src/ui/toolbar.ts`, `board.ts`, `card.ts`, and `validationBanner.ts`.
@@ -316,17 +316,17 @@ StoryMapping/
 - [x] Add click-to-copy on story ID badges (`ST-001`).
 
 #### Review Follow-ups (complete before Phase 3)
-- [ ] **Avoid rebuilding the board DOM on unrelated state changes** (`src/main.ts`, `src/ui/card.ts`): Only re-render `mainSlot` when board-relevant state (`map`, `selectedEntity`, `personaFilterId`, `searchQuery`, `collapsedReleaseIds`) changes so toasts, banners, and theme toggles do not wipe out `.copied` button feedback, keyboard focus, or future Phase 3 editor/quick-add inputs.
-- [ ] **Fix file picker `focus` timeout race** (`src/io/fileService.ts`): Replace the 300ms `window.focus` cancel timeout in `openJsonFileViaPicker()` with the native `<input type="file">` `cancel` event (plus safe cleanup) so slower desktop file portals cannot silently drop selected files.
-- [ ] **Enforce `EntityId` format and case-insensitive duplicate checks** (`src/model/validate.ts`, `src/model/ids.ts`): Call `isValidEntityId()` in `registerId()` to match `schemas/storymap.schema.json` (`^[A-Za-z0-9][A-Za-z0-9_-]*$`) and normalize `seenGlobalIds` keys with `.toUpperCase()` so `DUPLICATE_ID` matches `ids.ts` collision semantics.
-- [ ] **Reposition stories cleanly when placement changes in `updateStory`** (`src/model/operations.ts`): When `updateStory()` changes `stepId` or `releaseId`, place the story into the target cell via `insertStoryIntoCell()` (consistent with `moveStory()`) instead of leaving it at its old array index.
-- [ ] **Flush pending debounced draft saves on page unload** (`src/state/store.ts`, `src/main.ts`): Listen to `pagehide`/`beforeunload` and call `saveDraftNow()` if a debounced draft save timer is pending.
-- [ ] **Add keyboard activation to Activity and Step headers** (`src/ui/board.ts`): Add `Enter`/`Space` keydown handlers and `role="button"` to focusable `.activity-header-cell` and `.step-header-cell` elements (matching `card.ts`).
-- [ ] **Fix toolbar tooltip mismatches** (`src/ui/toolbar.ts`): Align the `New` button tooltip with `createDefaultStoryMap()` and align the search clear (`×`) button tooltip (`"Clear search"`) with its behavior (or clear both search and persona filter).
-- [ ] **Clear stale `selectedEntity` when entities are removed** (`src/state/store.ts`): Validate `selectedEntity` inside `commitMap()` (mirroring `personaFilterId` cleanup) in preparation for Phase 3 deletions.
-- [ ] **Close minor unit test gaps** (`tests/store.test.ts`, `tests/ids.test.ts`, `tests/validate.test.ts`): Add tests for `localStorage` draft save/restore and corrupted-draft fallback, `isValidEntityId()`, and non-array `personas`/`activities`/`personaIds` recovery.
+- [x] **Avoid rebuilding the board DOM on unrelated state changes** (`src/main.ts`, `src/ui/card.ts`): Only re-render `mainSlot` when board-relevant state (`map`, `selectedEntity`, `personaFilterId`, `searchQuery`, `collapsedReleaseIds`) changes so toasts, banners, and theme toggles do not wipe out `.copied` button feedback, keyboard focus, or future Phase 3 editor/quick-add inputs.
+- [x] **Fix file picker `focus` timeout race** (`src/io/fileService.ts`): Replace the 300ms `window.focus` cancel timeout in `openJsonFileViaPicker()` with the native `<input type="file">` `cancel` event (plus safe cleanup) so slower desktop file portals cannot silently drop selected files.
+- [x] **Enforce `EntityId` format and case-insensitive duplicate checks** (`src/model/validate.ts`, `src/model/ids.ts`): Call `isValidEntityId()` in `registerId()` to match `schemas/storymap.schema.json` (`^[A-Za-z0-9][A-Za-z0-9_-]*$`) and normalize `seenGlobalIds` keys with `.toUpperCase()` so `DUPLICATE_ID` matches `ids.ts` collision semantics.
+- [x] **Reposition stories cleanly when placement changes in `updateStory`** (`src/model/operations.ts`): When `updateStory()` changes `stepId` or `releaseId`, place the story into the target cell via `insertStoryIntoCell()` (consistent with `moveStory()`) instead of leaving it at its old array index.
+- [x] **Flush pending debounced draft saves on page unload** (`src/state/store.ts`, `src/main.ts`): Listen to `pagehide`/`beforeunload` and call `saveDraftNow()` if a debounced draft save timer is pending.
+- [x] **Add keyboard activation to Activity and Step headers** (`src/ui/board.ts`): Add `Enter`/`Space` keydown handlers and `role="button"` to focusable `.activity-header-cell` and `.step-header-cell` elements (matching `card.ts`).
+- [x] **Fix toolbar tooltip mismatches** (`src/ui/toolbar.ts`): Align the `New` button tooltip with `createDefaultStoryMap()` and align the search clear (`×`) button tooltip (`"Clear search"`) with its behavior (or clear both search and persona filter).
+- [x] **Clear stale `selectedEntity` when entities are removed** (`src/state/store.ts`): Validate `selectedEntity` inside `commitMap()` (mirroring `personaFilterId` cleanup) in preparation for Phase 3 deletions.
+- [x] **Close minor unit test gaps** (`tests/store.test.ts`, `tests/ids.test.ts`, `tests/validate.test.ts`): Add tests for `localStorage` draft save/restore and corrupted-draft fallback, `isValidEntityId()`, and non-array `personas`/`activities`/`personaIds` recovery.
 
-**Exit criteria:** [x] Can load `examples/sample-storymap.json`, inspect the full map and persona tags, filter/search stories by ID, persona, or text, and download an identical canonical JSON file. (Pending review follow-ups above before starting Phase 3.)
+**Exit criteria:** [x] Can load `examples/sample-storymap.json`, inspect the full map and persona tags, filter/search stories by ID, persona, or text, and download an identical canonical JSON file.
 
 ### Phase 3: Full Authoring, Editing & Drag-and-Drop
 **Goal:** Make the app a fast, complete single-user story mapping tool.

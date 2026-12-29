@@ -100,11 +100,16 @@ export function renderStoryCard(story: Story, context: StoryCardContext): HTMLEl
   idBtn.textContent = story.id;
   idBtn.title = `Click to copy ${story.id}`;
   idBtn.setAttribute('aria-label', `Copy story ID ${story.id}`);
+  let copiedTimer: ReturnType<typeof setTimeout> | null = null;
   idBtn.addEventListener('click', (event) => {
     event.stopPropagation();
     context.onCopyId(story.id);
     idBtn.classList.add('copied');
-    setTimeout(() => idBtn.classList.remove('copied'), 900);
+    if (copiedTimer !== null) clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      copiedTimer = null;
+      idBtn.classList.remove('copied');
+    }, 900);
   });
 
   header.append(idBtn);

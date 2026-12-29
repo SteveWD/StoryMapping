@@ -179,4 +179,66 @@ describe('validate', () => {
     expect(codes).toContain('MISSING_META');
     expect(codes).toContain('INVALID_ENTITY_ENTRY');
   });
+
+  it('flags invalid EntityId formats and detects case-insensitive duplicate IDs', () => {
+    const result = parseRawStoryMap({
+      schemaVersion: 1,
+      meta: { title: 'ID Checks', storyIdPrefix: 'ST', nextStoryNumber: 3 },
+      personas: [
+        { id: 'PER-01', name: 'One' },
+        { id: 'per-01', name: 'Case Collision' },
+      ],
+      steps: [{ id: 'STEP 01', title: 'Invalid space in ID' }],
+      releases: [{ id: 'REL-01', title: 'MVP' }],
+      stories: [
+        { id: 'ST-001', stepId: 'STEP 01', releaseId: 'REL-01', title: 'First' },
+        { id: 'st-001', stepId: 'STEP 01', releaseId: 'REL-01', title: 'Case duplicate' },
+      ],
+    });
+
+    expect(result.validation.valid).toBe(true);
+    const invalidIdWarnings = result.validation.warnings.filter(
+      (w) => w.code === 'INVALID_ENTITY_ENTRY' && w.path === 'steps[0].id',
+    );
+    expect(invalidIdWarnings).toHaveLength(1);
+
+    const dupWarnings = result.validation.warnings.filter((w) => w.code === 'DUPLICATE_ID');
+    expect(dupWarnings).toHaveLength(2);
+    expect(dupWarnings.map((w) => w.entityId)).toEqual(['per-01', 'st-001']);
+  });
+
+  it('recovers gracefully from non-array personas, activities, and personaIds', () => {
+    const result = parseRawStoryMap({
+      schemaVersion: 1,
+      meta: { title: 'Non-Array Recovery', storyIdPrefix: 'ST', nextStoryNumber: 2 },
+      personas: { id: 'PER-01', name: 'Not an array' },
+      activities: 'not-an-array',
+      steps: [{ id: 'STEP-01', title: 'Start' }],
+      releases: [{ id: 'REL-01', title: 'MVP' }],
+      stories: [
+        {
+          id: 'ST-001',
+          stepId: 'STEP-01',
+          releaseId: 'REL-01',
+          personaIds: 'PER-01',
+          title: 'Story with non-array personaIds',
+        },
+      ],
+    });
+
+    expect(result.validation.valid).toBe(true);
+    expect(result.map?.personas).toEqual([]);
+    expect(result.map?.activities).toEqual([]);
+    expect(result.map?.stories[0]?.personaIds).toBeUndefined();
+
+    const collectionWarnings = result.validation.warnings.filter(
+      (w) => w.code === 'INVALID_COLLECTION_TYPE',
+    );
+    expect(collectionWarnings.map((w) => w.path)).toEqual(['personas', 'activities']);
+    expect(
+      result.validation.warnings.some(
+        (w) => w.code === 'INVALID_ENTITY_ENTRY' && w.path === 'stories[0].personaIds',
+      ),
+    ).toBe(true);
+  });
 });

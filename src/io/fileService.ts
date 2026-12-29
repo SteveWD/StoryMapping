@@ -17,6 +17,8 @@ export function slugifyFilename(title: string): string {
 
 /**
  * Opens a local JSON file using a standard file input dialog (works in all browsers).
+ * Uses the native `cancel` event on `<input type="file">` to avoid focus-timeout
+ * races on slower desktop file portals.
  */
 export function openJsonFileViaPicker(): Promise<OpenedJsonFile | null> {
   return new Promise((resolve, reject) => {
@@ -27,22 +29,19 @@ export function openJsonFileViaPicker(): Promise<OpenedJsonFile | null> {
 
     let settled = false;
     const cleanup = () => {
+      input.removeEventListener('change', handleChange);
+      input.removeEventListener('cancel', handleCancel);
       input.remove();
-      window.removeEventListener('focus', handleWindowFocus);
     };
 
-    const handleWindowFocus = () => {
-      // Allow change event to fire before treating focus return as cancel
-      setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          cleanup();
-          resolve(null);
-        }
-      }, 300);
+    const handleCancel = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(null);
     };
 
-    input.addEventListener('change', async () => {
+    const handleChange = async () => {
       if (settled) return;
       settled = true;
       const file = input.files?.[0];
@@ -57,10 +56,11 @@ export function openJsonFileViaPicker(): Promise<OpenedJsonFile | null> {
       } catch (error) {
         reject(error);
       }
-    });
+    };
 
+    input.addEventListener('change', handleChange, { once: true });
+    input.addEventListener('cancel', handleCancel, { once: true });
     document.body.appendChild(input);
-    window.addEventListener('focus', handleWindowFocus, { once: true });
     input.click();
   });
 }

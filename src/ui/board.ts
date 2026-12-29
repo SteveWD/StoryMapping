@@ -315,11 +315,18 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
           ) {
             cell.classList.add('entity-selected');
           }
+          cell.setAttribute('role', 'button');
           cell.tabIndex = 0;
           cell.title = activity.description
             ? `${activity.title} — ${activity.description}`
             : activity.title;
           cell.addEventListener('click', () => actions.onSelectEntity('activity', activity.id));
+          cell.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              actions.onSelectEntity('activity', activity.id);
+            }
+          });
 
           const badge = document.createElement('code');
           badge.className = 'entity-id-badge';
@@ -362,9 +369,16 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
       if (state.selectedEntity?.kind === 'step' && state.selectedEntity.id === step.id) {
         stepCell.classList.add('entity-selected');
       }
+      stepCell.setAttribute('role', 'button');
       stepCell.tabIndex = 0;
       stepCell.title = step.description ? `${step.title} — ${step.description}` : step.title;
       stepCell.addEventListener('click', () => actions.onSelectEntity('step', step.id));
+      stepCell.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          actions.onSelectEntity('step', step.id);
+        }
+      });
 
       const topRow = document.createElement('div');
       topRow.className = 'step-header-top';
@@ -454,9 +468,17 @@ export function renderBoardWorkspace(state: AppState, actions: BoardActions): HT
       if (isCollapsed) {
         const collapsedBand = document.createElement('div');
         collapsedBand.className = 'release-collapsed-band';
+        collapsedBand.setAttribute('role', 'button');
+        collapsedBand.tabIndex = 0;
         collapsedBand.style.gridColumn = `span ${map.steps.length}`;
         collapsedBand.textContent = `${releaseStories.length} ${releaseStories.length === 1 ? 'story' : 'stories'} hidden — click ▸ to expand`;
         collapsedBand.addEventListener('click', () => actions.onToggleReleaseCollapsed(release.id));
+        collapsedBand.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            actions.onToggleReleaseCollapsed(release.id);
+          }
+        });
         grid.append(collapsedBand);
       } else {
         for (const step of map.steps) {

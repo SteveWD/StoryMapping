@@ -243,6 +243,23 @@ describe('operations', () => {
     ]);
   });
 
+  it('repositions a story cleanly into the target cell when updateStory changes placement', () => {
+    let map = createDefaultStoryMap();
+    map = addStory(map, { stepId: 'STEP-01', releaseId: 'REL-01', title: 'A' }).map; // ST-001
+    map = addStory(map, { stepId: 'STEP-02', releaseId: 'REL-01', title: 'B' }).map; // ST-002
+    map = addStory(map, { stepId: 'STEP-02', releaseId: 'REL-01', title: 'C' }).map; // ST-003
+
+    // Moving ST-001 from STEP-01 to STEP-02 via updateStory should place it at the end of (STEP-02, REL-01)
+    map = updateStory(map, 'ST-001', { stepId: 'STEP-02', title: 'A moved' });
+    expect(getStoriesInCell(map, 'STEP-01', 'REL-01')).toEqual([]);
+    expect(getStoriesInCell(map, 'STEP-02', 'REL-01').map((s) => s.id)).toEqual([
+      'ST-002',
+      'ST-003',
+      'ST-001',
+    ]);
+    expect(map.stories.find((s) => s.id === 'ST-001')?.title).toBe('A moved');
+  });
+
   it('detects orphan stories cleanly', () => {
     const map = createEmptyStoryMap();
     map.steps = [{ id: 'STEP-01', title: 'Valid Step' }];

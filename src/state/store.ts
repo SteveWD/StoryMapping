@@ -161,6 +161,22 @@ function loadPersistedDraft(): {
   }
 }
 
+function isSelectedEntityPresent(map: StoryMap, selected: SelectedEntity | null): boolean {
+  if (!selected) return false;
+  switch (selected.kind) {
+    case 'persona':
+      return map.personas.some((p) => p.id === selected.id);
+    case 'activity':
+      return map.activities.some((a) => a.id === selected.id);
+    case 'step':
+      return map.steps.some((s) => s.id === selected.id);
+    case 'release':
+      return map.releases.some((r) => r.id === selected.id);
+    case 'story':
+      return map.stories.some((s) => s.id === selected.id);
+  }
+}
+
 export interface CreateStoreOptions {
   initialMap?: StoryMap;
   initialFileName?: string | null;
@@ -253,11 +269,25 @@ export class Store {
       clearTimeout(this.draftTimer);
     }
     this.draftTimer = setTimeout(() => {
+      this.draftTimer = null;
       this.saveDraftNow();
     }, DRAFT_SAVE_DEBOUNCE_MS);
   }
 
+  flushPendingDraft(): void {
+    if (this.draftTimer !== null) {
+      clearTimeout(this.draftTimer);
+      this.draftTimer = null;
+      this.saveDraftNow();
+    }
+  }
+
   saveDraftNow(): void {
+    if (this.draftTimer !== null) {
+      clearTimeout(this.draftTimer);
+      this.draftTimer = null;
+    }
+    if (!this.persistDraftEnabled) return;
     const storage = getSafeStorage();
     if (!storage) return;
     try {
@@ -287,12 +317,17 @@ export class Store {
       this.state.personaFilterId === UNASSIGNED_PERSONA_FILTER ||
       nextMap.personas.some((p) => p.id === this.state.personaFilterId);
 
+    const selectedEntity = isSelectedEntityPresent(nextMap, this.state.selectedEntity)
+      ? this.state.selectedEntity
+      : null;
+
     this.setState(
       {
         map: nextMap,
         past: nextPast,
         future: pushUndo ? [] : this.state.future,
         dirty: markDirty ? true : this.state.dirty,
+        selectedEntity,
         personaFilterId: personaFilterStillValid ? this.state.personaFilterId : null,
         validation,
         loadError: null,
@@ -339,6 +374,9 @@ export class Store {
     const previous = this.state.past[this.state.past.length - 1]!;
     const nextPast = this.state.past.slice(0, -1);
     const nextFuture = [this.state.map, ...this.state.future.slice(0, MAX_HISTORY - 1)];
+    const selectedEntity = isSelectedEntityPresent(previous, this.state.selectedEntity)
+      ? this.state.selectedEntity
+      : null;
 
     this.setState(
       {
@@ -346,6 +384,7 @@ export class Store {
         past: nextPast,
         future: nextFuture,
         dirty: true,
+        selectedEntity,
         validation: validateStoryMap(previous),
       },
       true,
@@ -358,6 +397,9 @@ export class Store {
     const next = this.state.future[0]!;
     const nextFuture = this.state.future.slice(1);
     const nextPast = [...this.state.past.slice(-(MAX_HISTORY - 1)), this.state.map];
+    const selectedEntity = isSelectedEntityPresent(next, this.state.selectedEntity)
+      ? this.state.selectedEntity
+      : null;
 
     this.setState(
       {
@@ -365,6 +407,7 @@ export class Store {
         past: nextPast,
         future: nextFuture,
         dirty: true,
+        selectedEntity,
         validation: validateStoryMap(next),
       },
       true,
