@@ -418,18 +418,18 @@ StoryMapping/
 
 **Exit criteria:** [x] Stories support independent descriptions and structured acceptance criteria in the JSON schema, browser editor, search, and card indicators (backwards-compatible with existing `storymap.json` files); story cards clearly show each assigned persona via its corresponding colored dot with accessible tooltips; each story card renders a release-colored top bar aligned with its Release Slice's color in both light and dark themes; and backbone steps can be grouped/ungrouped via drag-and-drop onto Activity headers/pills (or quick-added directly into an Activity) while keeping activities automatically contiguous in a single undoable action.
 
-### Phase 6: Export & Workflow Refinements
+### Phase 6: Export & Workflow Refinements (Complete)
 **Goal:** Ensure exported JSON filenames always accurately reflect the story map being saved.
 
 #### Title-Derived Download & Save-As Filenames
-- [ ] **Always derive download / Save-As filenames from `map.meta.title`** (`src/io/fileService.ts`, `src/main.ts`):
+- [x] **Always derive download / Save-As filenames from `map.meta.title`** (`src/io/fileService.ts`, `src/main.ts`):
   - Update `downloadStoryMapJson()` and `saveStoryMapWithPickerOrDownload()` so downloaded files and the Save Picker's `suggestedName` always derive from `slugifyFilename(map.meta.title)` (e.g., `"Invoice Tracker"` → `invoice-tracker.storymap.json`, falling back to `storymap.storymap.json` if blank/punctuation-only), instead of reusing a previously loaded filename like `sample-storymap.json`.
   - Keep in-place `saveToFileHandle()` unchanged when saving directly back to an already-linked local file handle via `Ctrl/Cmd+S` (with `Save As` / `Ctrl/Cmd+Shift+S` proposing the current title-derived filename).
   - Ensure `store.markSaved()` updates the displayed `fileName` in the toolbar to the saved/downloaded filename.
-- [ ] **Unit Tests** (`tests/workflow.test.ts` or `tests/store.test.ts`):
+- [x] **Unit Tests** (`tests/workflow.test.ts` or `tests/store.test.ts`):
   - Verify that downloading or saving via picker uses the slugified `map.meta.title` even after loading a differently named file or renaming the map's title, and handles punctuation/unicode/blank titles safely.
 
-**Exit criteria:** [ ] Downloading JSON (or invoking Save As) always produces a filename matching the current story map's `meta.title`, regardless of the filename originally loaded.
+**Exit criteria:** [x] Downloading JSON (or invoking Save As) always produces a filename matching the current story map's `meta.title`, regardless of the filename originally loaded.
 
 ---
 

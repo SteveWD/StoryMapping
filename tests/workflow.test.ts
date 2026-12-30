@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyStoryMap } from '../src/model/defaults';
 import {
   addActivity,
@@ -15,12 +15,17 @@ import {
   reassignAllOrphanStories,
   removeDanglingPersonaRefs,
   resolveDuplicateIds,
+  updateMeta,
 } from '../src/model/operations';
 import { importStoryMap, serializeStoryMap } from '../src/model/serialize';
 import { validateStoryMap } from '../src/model/validate';
+import { Store } from '../src/state/store';
 import {
+  downloadStoryMapJson,
   reloadFromFileHandle,
+  saveStoryMapWithPickerOrDownload,
   saveToFileHandle,
+  slugifyFilename,
   type LocalFileHandle,
 } from '../src/io/fileService';
 
@@ -81,6 +86,11 @@ function createMockFileHandle(name: string, initialContent = ''): {
 
 describe('Phase 4 recovery operations & agent round-trip workflow', () => {
   const validateAgainstSchema = createSchemaValidator();
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('recovers duplicate IDs, dangling personas, dangling activities, and orphan stories cleanly', () => {
     const brokenJson = JSON.stringify({
@@ -256,5 +266,88 @@ describe('Phase 4 recovery operations & agent round-trip workflow', () => {
     if (!reimported.ok) return;
     expect(reimported.validation.issues).toEqual([]);
     expect(serializeStoryMap(reimported.map)).toBe(canonicalSaved);
+  });
+
+  it('derives download and Save-As filenames from map.meta.title and updates store fileName', async () => {
+    // Handles punctuation, accented unicode, non-Latin unicode, and blank titles safely
+    expect(slugifyFilename('Invoice Tracker')).toBe('invoice-tracker.storymap.json');
+    expect(slugifyFilename('Café & Résumé Plan!')).toBe('cafe-resume-plan.storymap.json');
+    expect(slugifyFilename('日本語のみ')).toBe('storymap.storymap.json');
+    expect(slugifyFilename('   ---!!!   ')).toBe('storymap.storymap.json');
+
+    // Start from a map loaded with a different original filename (e.g., sample-storymap.json)
+    const initialMap = createEmptyStoryMap({ title: 'Invoice Tracker' });
+    const store = new Store({
+      initialMap,
+      initialFileName: 'sample-storymap.json',
+      restoreDraft: false,
+      persistDraft: false,
+    });
+    expect(store.getState().fileName).toBe('sample-storymap.json');
+
+    // 1. Save Picker (Save As / Chromium Save JSON) proposes title-derived suggestedName
+    const suggestedNames: string[] = [];
+    vi.stubGlobal('window', {
+      showSaveFilePicker: async (opts?: { suggestedName?: string }) => {
+        suggestedNames.push(opts?.suggestedName ?? '');
+        return createMockFileHandle(opts?.suggestedName ?? 'fallback.json').handle;
+      },
+    });
+
+    const pickerSave = await saveStoryMapWithPickerOrDownload(store.getState().map);
+    expect(suggestedNames).toEqual(['invoice-tracker.storymap.json']);
+    expect(pickerSave?.fileName).toBe('invoice-tracker.storymap.json');
+    expect(pickerSave?.mode).toBe('in-place');
+
+    // Rename map title and invoke Save As again -> proposes new title-derived filename
+    store.commitMap(updateMeta(store.getState().map, { title: 'Client Billing v2!' }));
+    const renamedPickerSave = await saveStoryMapWithPickerOrDownload(store.getState().map, {
+      updateTimestamp: true,
+    });
+    expect(suggestedNames).toEqual([
+      'invoice-tracker.storymap.json',
+      'client-billing-v2.storymap.json',
+    ]);
+    expect(renamedPickerSave?.fileName).toBe('client-billing-v2.storymap.json');
+    store.markSaved(renamedPickerSave?.fileName, renamedPickerSave?.updatedAt, true);
+    expect(store.getState().fileName).toBe('client-billing-v2.storymap.json');
+
+    // 2. Standard browser download fallback also uses title-derived filename
+    vi.stubGlobal('window', {});
+    const createdAnchors: Array<{ download: string; clicked: boolean }> = [];
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const anchor = {
+          href: '',
+          download: '',
+          style: { display: '' },
+          clicked: false,
+          click() {
+            this.clicked = true;
+          },
+          remove() {},
+        };
+        createdAnchors.push(anchor);
+        return anchor;
+      },
+      body: {
+        appendChild() {},
+      },
+    });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    store.commitMap(updateMeta(store.getState().map, { title: 'Über Roadmap 2027' }));
+    const downloadResult = downloadStoryMapJson(store.getState().map, { updateTimestamp: true });
+    expect(downloadResult.mode).toBe('download');
+    expect(downloadResult.fileName).toBe('uber-roadmap-2027.storymap.json');
+    expect(createdAnchors[0]?.download).toBe('uber-roadmap-2027.storymap.json');
+    expect(createdAnchors[0]?.clicked).toBe(true);
+
+    store.markSaved(downloadResult.fileName, downloadResult.updatedAt, false);
+    expect(store.getState().fileName).toBe('uber-roadmap-2027.storymap.json');
+    expect(store.getState().dirty).toBe(false);
+
+    store.destroy();
   });
 });

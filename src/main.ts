@@ -233,7 +233,6 @@ function bootstrap(): void {
               updateTimestamp: state.dirty,
             })
           : await saveStoryMapWithPickerOrDownload(state.map, {
-              preferredFileName: state.fileName,
               updateTimestamp: state.dirty,
             });
 

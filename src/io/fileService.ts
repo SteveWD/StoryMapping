@@ -107,6 +107,8 @@ async function ensurePermission(
 
 export function slugifyFilename(title: string): string {
   const slug = title
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -235,16 +237,17 @@ export async function saveToFileHandle(
 
 /**
  * Downloads the canonical JSON representation of a StoryMap via Blob URL.
+ * The downloaded filename is always derived from `map.meta.title`.
  * When `updateTimestamp` is false (e.g., map has not been modified since load),
  * existing `meta.updatedAt` is preserved so re-export produces identical output.
  */
 export function downloadStoryMapJson(
   map: StoryMap,
-  options: { preferredFileName?: string | null; updateTimestamp?: boolean } = {},
+  options: { updateTimestamp?: boolean } = {},
 ): SaveJsonResult {
   const updatedAt = options.updateTimestamp ? new Date().toISOString() : undefined;
   const jsonText = serializeStoryMap(map, updatedAt ? { updatedAt } : {});
-  const fileName = options.preferredFileName?.trim() || slugifyFilename(map.meta.title);
+  const fileName = slugifyFilename(map.meta.title);
 
   const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -264,16 +267,17 @@ export function downloadStoryMapJson(
 
 /**
  * Saves a StoryMap using the File System Access Save Picker when available
- * (returning a live LocalFileHandle for subsequent in-place saves and reloads),
- * falling back to standard browser download when unavailable.
+ * (proposing a filename derived from `map.meta.title` and returning a live
+ * LocalFileHandle for subsequent in-place saves and reloads), falling back to
+ * standard browser download when unavailable.
  */
 export async function saveStoryMapWithPickerOrDownload(
   map: StoryMap,
-  options: { preferredFileName?: string | null; updateTimestamp?: boolean } = {},
+  options: { updateTimestamp?: boolean } = {},
 ): Promise<SaveJsonResult | null> {
   const fsWin = getFsWindow();
   if (fsWin && typeof fsWin.showSaveFilePicker === 'function') {
-    const suggestedName = options.preferredFileName?.trim() || slugifyFilename(map.meta.title);
+    const suggestedName = slugifyFilename(map.meta.title);
     try {
       const handle = await fsWin.showSaveFilePicker({
         suggestedName,
